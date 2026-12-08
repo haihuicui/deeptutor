@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""测试用的假 Maestro。按真实命令行的形状解析参数，产出 JUnit 报告和产物目录。
+FAKE_MAESTRO_FAIL=TC-002      标题或文件名里带这个词的流程失败
+FAKE_MAESTRO_FLAKY=TC-003     第一次失败，再跑就通过（靠 FAKE_MAESTRO_STATE 目录记次数）
+FAKE_MAESTRO_OLD=1            老版本：不认 --test-output-dir
+FAKE_MAESTRO_LOG=文件          把每次调用的参数记下来"""
+import json
+import os
+import re
+import sys
+import time
+
+args = sys.argv[1:]
+if os.environ.get("FAKE_MAESTRO_LOG"):
+    with open(os.environ["FAKE_MAESTRO_LOG"], "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(args, ensure_ascii=False) + "\n")
+if args in (["--version"], ["-v"]):
+    print("2.4.0")
+    sys.exit(0)
+if os.environ.get("FAKE_MAESTRO_SLEEP") and "test" in args:      # 每条流程多花这么多秒（测执行中的进度和实时画面）
+    time.sleep(float(os.environ["FAKE_MAESTRO_SLEEP"]))
+
+STATE = os.environ.get("FAKE_DEVICE_STATE", "")
+
+
+def apply_flow(text):
+    """把流程里的输入动作作用到假设备上。默认和真 Maestro 在 Android 上一样：非 ASCII 的字输不进去。"""
+    if not STATE:
+        return
+    try:
+        st = json.load(open(STATE, encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    uni = bool(os.environ.get("FAKE_MAESTRO_UNICODE"))
+    m = re.search(r'inputText:\s*"([^"]*)"', text)
+    if m:
+        st["field"] = m.group(1) if (uni or m.group(1).isascii()) else ""
+    if re.search(r"^- pasteText", text, re.M):
+        st["field"] = "但问商城" if uni else ""
+    json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False)
+
+
+RANGE = bool(os.environ.get("FAKE_RANGE")) and bool(STATE)       # 假设备上装的是简化的「但问商城」，界面结构是真机的形状
+if RANGE:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import range_sim
+
+
+def load_state():
+    try:
+        return json.load(open(STATE, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"fg": "com.android.launcher3", "field": "", "apps": {}}
+
+
+def screen(st):
+    """假设备现在的界面（新版 inspect_screen 的格式）。靶场应用只有两页：登录页、商品页。"""
+    app = "chat.huice.shop"
+    el = lambda rid, txt="", **kw: {"b": kw.pop("b", "[60,900][1020,1000]"), **({"rid": f"{app}:id/{rid}"} if rid else {}), **({"txt": txt} if txt else {}), "cls": kw.pop("cls", "android.widget.TextView"), **kw}
+    if st.get("fg") != app:
+        body = [{"b": "[0,0][1080,2400]", "cls": "android.widget.FrameLayout", "c": [{"b": "[100,300][300,500]", "txt": "Chrome", "cls": "android.widget.TextView", "clickable": True},
+                                                                                     {"b": "[400,300][600,500]", "txt": "短信：验证码 123456", "cls": "android.widget.TextView"}]}]
+    elif st.get("page") == "home":
+        body = [el("page_title", "商品", b="[42,166][148,244]"), el("item_name", "蓝牙耳机", b="[60,400][700,470]"), el("item_price", "¥199.00", b="[60,480][300,540]"),
+                el("btn_add", "加入购物车", b="[720,400][1020,520]", cls="android.widget.Button", clickable=True), el("tab_cart", "购物车(%d)" % st.get("cart", 0), b="[270,2200][540,2330]", clickable=True),
+                {"b": "[60,600][1020,700]", "cls": "android.view.View"}]
+    else:
+        body = [el("app_title", "但问商城", b="[414,605][666,698]"), el("tab_password", "密码登录", b="[63,816][540,932]", clickable=True, selected=True), el("tab_sms", "验证码登录", b="[540,816][1017,932]", clickable=True),
+                {"b": "[63,969][1017,1095]", "rid": f"{app}:id/input_username", "cls": "android.widget.EditText", "hint": "用户名", "clickable": True, **({"txt": st["field"]} if st.get("field") else {})},
+                el("btn_login", "登录", b="[63,1359][1017,1485]", cls="android.widget.Button", clickable=True), el("text_error", st.get("error", "")) if st.get("error") else el("text_error")]
+    bar = {"b": "[0,0][1080,132]", "cls": "android.widget.FrameLayout", "c": [{"b": "[0,0][1080,132]", "rid": "com.android.systemui:id/status_bar", "cls": "android.widget.FrameLayout",
+           "c": [{"b": "[128,1][186,132]", "a11y": "银行 notification: 您的余额 8888 元", "cls": "android.widget.ImageView"}]}]}
+    return {"ui_schema": {"platform": "android", "abbreviations": {"b": "bounds", "txt": "text", "rid": "resource-id", "c": "children"}},
+            "elements": [{"enabled": False, "c": [{"b": "[0,0][1080,2400]", "cls": "android.widget.FrameLayout", "c": body}, bar]}]}
+
+
+def find(st, sel):
+    """按 Maestro 的规矩找控件：id、文字都是正则，要整段匹配；id 可以只写斜杠后面那一截。找不到返回原因。"""
+    if isinstance(sel, str):
+        sel = {"text": sel}
+    if "point" in sel:
+        return ""
+    hits, stack = [], [screen(st)["elements"][0]]
+    while stack:
+        n = stack.pop()
+        stack.extend(n.get("c") or [])
+        rid = n.get("rid", "")
+        if "id" in sel and not (re.fullmatch(sel["id"], rid) or re.fullmatch(sel["id"], rid.split("/")[-1])):
+            continue
+        if "text" in sel and not re.fullmatch(sel["text"], n.get("txt", ""), re.I):
+            continue
+        if "id" in sel or "text" in sel:
+            hits.append(n)
+    if hits:
+        find.rid = hits[0].get("rid", "")
+        return ""
+    return "Element not found: " + ("Id matching regex: " + sel["id"] if "id" in sel else "Text matching regex: " + str(sel.get("text")))
+
+
+def run_flow(text, need_config=True):
+    """执行一段流程，把效果作用到假设备上。返回出错信息，成功返回空串。"""
+    import yaml
+    try:
+        docs = [d for d in yaml.safe_load_all(text) if d is not None]
+    except yaml.YAMLError as exc:
+        return f"Failed to parse file: {exc}"
+    if len(docs) < 2 or not isinstance(docs[0], dict):
+        if need_config:
+            return "Config Section Required at C:\\Temp\\maestro-flow123.yaml:1:1"
+        docs = [{}, docs[0] if docs else []]
+    conf, cmds = docs[0], docs[1]
+    st = load_state()
+    env = conf.get("env") or {}
+    sub = lambda v: re.sub(r"\$\{(\w+)\}", lambda m: str(env.get(m.group(1), "undefined")), v) if isinstance(v, str) else v
+    uni = bool(os.environ.get("FAKE_MAESTRO_UNICODE"))
+    err = ""
+    for c in cmds:
+        name, val = (c, None) if isinstance(c, str) else next(iter(c.items()))
+        if name == "launchApp":
+            target = (val.get("appId") if isinstance(val, dict) else val) or conf.get("appId")
+            if target not in st.get("apps", {}) and target != "com.android.settings":
+                err = f"Unable to launch app {target}"
+                break
+            st.update(fg=target, page="login", error="")
+            if isinstance(val, dict) and val.get("clearState"):
+                st.update(field="", cart=0)
+        elif name in ("stopApp", "killApp"):
+            st["fg"] = "com.android.launcher3"
+        elif name in ("tapOn", "longPressOn", "doubleTapOn", "assertVisible", "copyTextFrom"):
+            miss = find(st, val)
+            if miss:
+                err = ('Assertion is false: "%s" is visible' % (val if isinstance(val, str) else val.get("text") or val.get("id"))) if name == "assertVisible" else miss
+                break
+            key = getattr(find, "rid", "")                    # 点中的是哪个控件：按 id 点、按文字点效果一样
+            if name == "tapOn" and key.endswith("btn_login"):
+                if st.get("field") == "demo":
+                    st.update(page="home", error="")
+                else:
+                    st["error"] = "用户名或密码错误"
+            elif name == "tapOn" and key.endswith("btn_add"):
+                st["cart"] = st.get("cart", 0) + 1
+        elif name == "assertNotVisible":
+            if not find(st, val):
+                err = 'Assertion is false: "%s" is not visible' % (val if isinstance(val, str) else val.get("text") or val.get("id"))
+                break
+        elif name == "inputText":
+            val = sub(val)
+            st["field"] = st.get("field", "") + str(val) if (uni or str(val).isascii()) else st.get("field", "")
+        elif name == "eraseText":
+            st["field"] = ""
+        elif name == "pasteText":
+            st["field"] = "但问商城" if uni else ""
+        elif name == "back":
+            st["fg"] = "chat.huice.shop" if st.get("fg") == "com.android.chrome" else "com.android.launcher3"     # 从浏览器按返回 = 回到应用
+        elif name == "openLink":
+            link = val if isinstance(val, str) else val.get("link", "")
+            if link.startswith("http"):
+                st["fg"] = "com.android.chrome"
+            else:
+                st["page"] = "home"
+    if STATE:
+        json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False)
+    return err
+
+
+def png(w=108, h=240):
+    import struct, zlib
+    st = load_state()
+    color = b"\xf0\xf0\xf0" if st.get("fg") != "chat.huice.shop" else b"\xff\x7a\x1a" if st.get("page") == "home" else b"\xff\xff\xff"
+    chunk = lambda tag, data: struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\x00" + color * w) * h)) + chunk(b"IEND", b"")
+
+
+if args[:1] == ["mcp"]:
+    # 常驻模式：标准输入输出上的 JSON-RPC，每行一条。FAKE_MAESTRO_MCP=none 没有这个命令；=old 用旧版的指令名（也不认识 --no-viewer）
+    mode = os.environ.get("FAKE_MAESTRO_MCP", "new")
+    if mode == "none":
+        print("Unmatched argument at index 0: 'mcp'", file=sys.stderr)
+        sys.exit(2)
+    if "--help" in args:
+        print("Usage: maestro mcp [--no-viewer] [--viewer-port=<viewerPort>] [--working-dir=<workingDir>]\nStarts the Maestro MCP server, exposing Maestro device and automation commands as Model Context Protocol (MCP) tools over STDIO.")
+        sys.exit(0)
+    if mode == "old" and "--no-viewer" in args:
+        print("Unknown option: '--no-viewer'", file=sys.stderr)
+        sys.exit(2)
+    if os.environ.get("FAKE_MAESTRO_LOG"):
+        with open(os.environ["FAKE_MAESTRO_LOG"], "a", encoding="utf-8") as fh:
+            fh.write("mcp-started viewer=%s\n" % ("off" if "--no-viewer" in args else "on"))
+    dev = {"type": "object", "properties": {"device_id": {"type": "string"}}, "required": ["device_id"]}
+    yaml_schema = {"type": "object", "properties": {"device_id": {"type": "string"}, ("flow_yaml" if mode == "old" else "yaml"): {"type": "string"}, "files": {"type": "array"}}, "required": ["device_id"]}
+    tools = [{"name": "list_devices", "description": "List all available devices", "inputSchema": {"type": "object", "properties": {}}},
+             {"name": "inspect_view_hierarchy" if mode == "old" else "inspect_screen", "description": "Get the view hierarchy", "inputSchema": dev},
+             {"name": "take_screenshot", "description": "Take a screenshot", "inputSchema": dev},
+             {"name": "run_flow" if mode == "old" else "run", "description": "Execute Maestro flows", "inputSchema": yaml_schema},
+             {"name": "cheat_sheet", "description": "Cheat sheet", "inputSchema": {"type": "object", "properties": {}}}]
+    if mode == "old":
+        tools.append({"name": "tap_on", "description": "Tap", "inputSchema": {"type": "object", "properties": {"device_id": {"type": "string"}, "text": {"type": "string"}, "id": {"type": "string"}}}})
+    print("MCP Server: Started. Waiting for messages.", file=sys.stderr, flush=True)
+    for line in sys.stdin.buffer:
+        try:
+            msg = json.loads(line.decode("utf-8"))
+        except ValueError:
+            continue
+        if "id" not in msg:
+            continue
+        method, params = msg.get("method"), msg.get("params") or {}
+
+        def reply(result=None, error=None):
+            out = {"jsonrpc": "2.0", "id": msg["id"]}
+            out.update({"error": error} if error else {"result": result})
+            sys.stdout.buffer.write((json.dumps(out, ensure_ascii=False) + "\n").encode("utf-8"))
+            sys.stdout.buffer.flush()
+        if method == "initialize":
+            reply({"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "maestro", "version": "2.4.0"}})
+        elif method == "tools/list":
+            reply({"tools": tools})
+        elif method == "tools/call":
+            name, a = params.get("name"), params.get("arguments") or {}
+            time.sleep(float(os.environ.get("FAKE_MAESTRO_MCP_SLEEP", "0")))
+            text = lambda t, bad=False: reply({"content": [{"type": "text", "text": t}], "isError": bad})
+            if name not in [t["name"] for t in tools]:
+                reply(error={"code": -32602, "message": f"Unknown tool: {name}"})
+            elif name == "list_devices":
+                text(json.dumps({"devices": [{"device_id": "emulator-5554", "platform": "android", "connected": True}]}))
+            elif not a.get("device_id"):
+                text("device_id is required", True)
+            elif name == "inspect_screen" and RANGE:
+                st = range_sim.load(STATE)
+                doc = range_sim.tree(st)
+                range_sim.save(STATE, st)
+                text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
+            elif name == "inspect_screen":
+                text(json.dumps(screen(load_state()), ensure_ascii=False, separators=(",", ":")))
+            elif name == "inspect_view_hierarchy":
+                text('{"attributes":{"resource-id":"chat.huice.shop:id/tab_sms","text":"验证码登录","bounds":"[540,500][1020,620]"},"children":[]}')
+            elif name == "take_screenshot":
+                import base64
+                reply({"content": [{"type": "image", "data": base64.b64encode(png()).decode(), "mimeType": "image/png"}]})
+            elif name in ("run", "run_flow"):
+                flow_text = a.get("yaml") or a.get("flow_yaml") or ""
+                bad = range_sim.run_text(STATE, flow_text, need_config=mode != "old") if RANGE else run_flow(flow_text, need_config=mode != "old")
+                if bad:
+                    text("Failed to run flow: " + bad, True)
+                else:
+                    text('{"success":true}')
+            else:
+                text("ok")
+        else:
+            reply(error={"code": -32601, "message": "Method not found"})
+    sys.exit(0)
+device = ""
+while args and args[0].startswith("-"):
+    if args[0] in ("--device", "--udid"):
+        device, args = args[1], args[2:]
+    else:
+        args = args[1:]
+if args[:1] != ["test"]:
+    print("fake maestro: only `test` is supported", file=sys.stderr)
+    sys.exit(2)
+args = args[1:]
+old = bool(os.environ.get("FAKE_MAESTRO_OLD"))
+if "--help" in args:
+    print("Usage: maestro test [-c] [--format=<format>] [--output=<output>] [--debug-output=<debugOutput>] [--flatten-debug-output]" + ("" if old else " [--test-output-dir=<testOutputDir>]") + " [-e=<String=String>]... <flowFiles>...")
+    sys.exit(0)
+opt, env, flows = {}, {}, []
+it = iter(args)
+for a in it:
+    if a in ("--format", "--output", "--debug-output", "--test-output-dir"):
+        opt[a] = next(it)
+    elif a == "--flatten-debug-output":
+        opt[a] = True
+    elif a in ("-e", "--env"):
+        k, v = next(it).split("=", 1)
+        env[k] = v
+    elif a.startswith("-"):
+        print(f"Unknown option: '{a}'", file=sys.stderr)
+        sys.exit(2)
+    else:
+        flows.append(a)
+if old and "--test-output-dir" in opt:
+    print("Unknown option: '--test-output-dir'", file=sys.stderr)
+    sys.exit(2)
+if not device:
+    print("fake maestro: 没有指定设备", file=sys.stderr)
+    sys.exit(1)
+cases, failed = [], False
+for f in flows:
+    text = open(f, encoding="utf-8").read()
+    if not RANGE:
+        apply_flow(text)
+    head = text.split("\n---", 1)[0]
+    m = re.search(r"^name:\s*(.+)$", head, re.M)
+    name = (m.group(1).strip() if m else os.path.splitext(os.path.basename(f))[0])
+    ident = name + " " + os.path.basename(f)
+    bad = any(w and w in ident for w in os.environ.get("FAKE_MAESTRO_FAIL", "").split(","))
+    for w in filter(None, os.environ.get("FAKE_MAESTRO_FLAKY", "").split(",")):
+        if w in ident:
+            mark = os.path.join(os.environ.get("FAKE_MAESTRO_STATE", "/tmp"), f"fake-maestro-{w}")
+            if not os.path.exists(mark):
+                open(mark, "w").close()
+                bad = True
+    # 脚本里引用了没传进来的参数 → 和真 Maestro 一样失败
+    missing = [v for v in re.findall(r"\$\{([A-Z_][A-Z0-9_]*)\}", text) if v not in env and not v.startswith("MAESTRO_")]
+    msg = f"Element not found: Text matching regex: 登录成功 (device {device})" + (f" password was {env.get('TEST_PASSWORD')}" if env.get("TEST_PASSWORD") else "")
+    if missing:
+        bad, msg = True, f"Undefined variable: {missing[0]}"
+    elif RANGE:
+        err = range_sim.run_text(STATE, text, env=env, base=os.path.dirname(os.path.abspath(f)))
+        bad, msg = bool(err), err or msg
+    print(f"Running on {device}\n > Flow {name}\n   launchApp... COMPLETED\n   tapOn 登录... " + ("FAILED" if bad else "COMPLETED"), flush=True)
+    time.sleep(float(os.environ.get("FAKE_MAESTRO_SLEEP", "0")))
+    cases.append((name, bad, msg))
+    failed = failed or bad
+    slug = re.sub(r"\W+", "_", os.path.splitext(os.path.basename(f))[0])
+    steps = [{"command": {"launchAppCommand": {"appId": "com.example.shop"}}, "metadata": {"status": "COMPLETED", "duration": 1200}},
+             {"command": {"tapOnElement": {"selector": {"textRegex": "登录"}}}, "metadata": {"status": "FAILED" if bad else "COMPLETED", "duration": 800, **({"error": {"message": msg}} if bad else {})}}]
+    if "--test-output-dir" in opt:                       # 新版目录结构：每条流程一个目录
+        d = os.path.join(opt["--test-output-dir"], "2026-11-19_100000", slug)
+        os.makedirs(os.path.join(d, "screenshots"), exist_ok=True)
+        json.dump([{"command": s["command"], "status": s["metadata"]["status"], "duration": s["metadata"]["duration"], **({"error": s["metadata"]["error"]} if "error" in s["metadata"] else {})} for s in steps],
+                  open(os.path.join(d, "commands.json"), "w"), ensure_ascii=False)
+        if bad:
+            open(os.path.join(d, "screenshots", "step-002-tapOn-登录.png"), "wb").write(b"\x89PNG\r\n\x1a\nmaestro-shot")
+            os.makedirs(os.path.join(d, "screen-hierarchy"), exist_ok=True)
+            open(os.path.join(d, "screen-hierarchy", "step-002-tapOn-登录.json"), "w").write('{"children": []}')
+    elif "--debug-output" in opt:                        # 老版：全部平铺在 debug 目录
+        d = opt["--debug-output"]
+        os.makedirs(d, exist_ok=True)
+        json.dump(steps, open(os.path.join(d, f"commands-({slug}).json"), "w"), ensure_ascii=False)
+        if bad:
+            open(os.path.join(d, f"screenshot-❌-1700000000000-({slug}).png"), "wb").write(b"\x89PNG\r\n\x1a\nmaestro-shot")
+    if "--debug-output" in opt:
+        os.makedirs(opt["--debug-output"], exist_ok=True)
+        open(os.path.join(opt["--debug-output"], "maestro.log"), "w").write("fake log\n")
+if opt.get("--format", "").lower() == "junit":
+    esc = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
+    xml = f'<?xml version=\'1.0\' encoding=\'UTF-8\'?>\n<testsuites>\n  <testsuite name="Test Suite" device="{device}" tests="{len(cases)}" failures="{sum(1 for c in cases if c[1])}" time="2.0">\n'
+    for name, bad, msg in cases:
+        xml += f'    <testcase id="{esc(name)}" name="{esc(name)}" classname="{esc(name)}" time="2.0" status="{"ERROR" if bad else "SUCCESS"}">' + (f'\n      <failure>{esc(msg)}</failure>\n    ' if bad else "") + "</testcase>\n"
+    xml += "  </testsuite>\n</testsuites>\n"
+    os.makedirs(os.path.dirname(os.path.abspath(opt.get("--output", "report.xml"))), exist_ok=True)
+    open(opt.get("--output", "report.xml"), "w", encoding="utf-8").write(xml)
+print(f"{len(cases) - sum(1 for c in cases if c[1])}/{len(cases)} Flows Passed")
+sys.exit(1 if failed else 0)

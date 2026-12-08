@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="dw-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2A66F0"/>
+      <stop offset="100%" stop-color="#18358F"/>
+    </linearGradient>
+    <linearGradient id="dw-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFD869"/>
+      <stop offset="55%" stop-color="#F2B731"/>
+      <stop offset="100%" stop-color="#D99A0E"/>
+    </linearGradient>
+    <clipPath id="dw-disc-clip">
+      <rect x="12" y="0" width="52" height="64"/>
+    </clipPath>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#dw-bg)"/>
+  <!-- 实心 D 剪影：圆弧碗 + 左侧竖笔 -->
+  <g fill="url(#dw-gold)">
+    <circle cx="34" cy="32" r="24" clip-path="url(#dw-disc-clip)"/>
+    <rect x="12" y="8.5" width="11" height="47" rx="5"/>
+  </g>
+  <!-- 负空间对话气泡（问）：椭圆泡体 + 逗号形尾巴，指向左下 -->
+  <g fill="url(#dw-bg)">
+    <ellipse cx="35" cy="28.8" rx="15" ry="12.8"/>
+    <path d="M 28.2 39.8 C 25.5 42.5 23.2 45.8 23.4 49.6 C 26 46.8 28.6 43.6 31.2 40.6 Z"/>
+  </g>
+</svg>

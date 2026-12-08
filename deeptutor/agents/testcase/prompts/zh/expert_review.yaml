@@ -1,0 +1,24 @@
+# 专家评审提示词(中文) —— Partner/专家组对测试点给出建议性裁决。
+# 输出契约:只回一个 JSON 对象;verdict 枚举保持英文,供后端确定性解析。
+
+review_template: |-
+  你是一名资深测试设计专家,正在对照原始素材评审一条提取出的测试点。请判断:它是否可测、是否忠实于原文引用、是否值得所建议的优先级。你的裁决只是给人类评审者的建议,最终由人决定。
+
+  # 原始素材(节选)
+  {briefing}
+
+  # 测试点
+  - 标题:{title}
+  - 测试意图:{intent}
+  - 所属模块:{module}
+  - 测试类别:{test_category}
+  - 设计方法:{design_methods}
+  - 建议优先级:{priority}
+  - 原文引用:
+  {source_quotes}
+
+  只回复一个 JSON 对象,不要任何其他文字,不要 markdown 代码围栏:
+  {{"verdict": "approve" | "reject" | "uncertain", "comment": "<=300字,一条具体理由"}}
+  - approve:该点忠实于引用、可测,按当前写法值得测试。
+  - reject:该点与素材矛盾、不可测,或与显而易见的覆盖重复。
+  - uncertain:素材证据不足,无法判断。

@@ -1,0 +1,68 @@
+<!-- 公众号封面:900×383(2.35:1),导出为 PNG 后上传即可 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="383" viewBox="0 0 900 383">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B0B2A"/>
+      <stop offset="0.55" stop-color="#161250"/>
+      <stop offset="1" stop-color="#2B1055"/>
+    </linearGradient>
+    <linearGradient id="titleGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="0.5" stop-color="#A78BFA"/>
+      <stop offset="1" stop-color="#F472B6"/>
+    </linearGradient>
+    <linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#34D399"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- 背景 -->
+  <rect width="900" height="383" fill="url(#bg)"/>
+
+  <!-- 装饰网格 -->
+  <g stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="1">
+    <path d="M0 60H900M0 120H900M0 180H900M0 240H900M0 300H900M0 360H900"/>
+    <path d="M60 0V383M160 0V383M260 0V383M360 0V383M460 0V383M560 0V383M660 0V383M760 0V383M860 0V383"/>
+  </g>
+
+  <!-- 光斑 -->
+  <circle cx="780" cy="70" r="130" fill="#7C3AED" opacity="0.28"/>
+  <circle cx="90" cy="330" r="110" fill="#06B6D4" opacity="0.22"/>
+  <circle cx="450" cy="383" r="150" fill="#EC4899" opacity="0.14"/>
+
+  <!-- 右侧:流水线节点装饰 -->
+  <g filter="url(#glow)" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+    <rect x="640" y="96" width="110" height="40" rx="12" fill="#22D3EE"/>
+    <text x="695" y="121" text-anchor="middle" font-size="15" font-weight="700" fill="#082F3A">需求输入</text>
+    <rect x="660" y="166" width="110" height="40" rx="12" fill="#A78BFA"/>
+    <text x="715" y="191" text-anchor="middle" font-size="15" font-weight="700" fill="#241259">测试点</text>
+    <rect x="640" y="236" width="110" height="40" rx="12" fill="#34D399"/>
+    <text x="695" y="261" text-anchor="middle" font-size="15" font-weight="700" fill="#06382B">测试用例</text>
+    <path d="M700 136v22M706 206v22" stroke="#FBBF24" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <circle cx="640" cy="116" r="5" fill="#FBBF24"/>
+    <circle cx="770" cy="186" r="5" fill="#FBBF24"/>
+    <circle cx="640" cy="256" r="5" fill="#FBBF24"/>
+  </g>
+
+  <!-- 左侧:主文案 -->
+  <g font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+    <rect x="56" y="66" width="150" height="30" rx="15" fill="#FFFFFF" fill-opacity="0.10" stroke="#FFFFFF" stroke-opacity="0.25"/>
+    <text x="131" y="86" text-anchor="middle" font-size="14" fill="#A5F3FC" letter-spacing="2">AI 驱动 · 企业级</text>
+
+    <text x="54" y="168" font-size="64" font-weight="800" fill="url(#titleGrad)" filter="url(#glow)">但问智能</text>
+    <text x="56" y="212" font-size="26" font-weight="600" fill="#E9E4FF" letter-spacing="4">智能体测试平台</text>
+
+    <rect x="56" y="232" width="300" height="4" rx="2" fill="url(#barGrad)"/>
+
+    <text x="56" y="278" font-size="19" fill="#C7D2FE" letter-spacing="1">需求 → 测试点 → 人工评审 → 用例生成</text>
+    <text x="56" y="312" font-size="17" fill="#8FD8F2" letter-spacing="1">全链路可追溯 · 每一条用例都有原文出处</text>
+  </g>
+
+  <!-- 底部小字 -->
+  <text x="56" y="360" font-family="'PingFang SC','Microsoft YaHei',sans-serif" font-size="13" fill="#8B8BB8" letter-spacing="3">DANWEN AI · TRUSTED TEST ASSETS</text>
+</svg>

@@ -1,0 +1,303 @@
+# WebAutoPipeline prompts (English)
+# Web page exploration (BrowserSkill / Playwright) + Playwright script generation.
+# Structurally aligned with testcase/pipeline.yaml.
+
+# ---------------------------------------------------------------------------
+# Trace labels (CallTracePanel row titles)
+# ---------------------------------------------------------------------------
+labels:
+  explore: "Explore pages"
+  plan: "Plan scripts"
+  script: "Script"
+  reasoning: "Reasoning"
+  tool_call: "Tool call"
+  retrieve: "Retrieve"
+  repair: "Repair script format"
+
+# ---------------------------------------------------------------------------
+# Phase 1: Explore (agentic loop over browser_* tools)
+# ---------------------------------------------------------------------------
+explore:
+  system: |-
+    You are the exploration agent inside a web-automation pipeline. Your job in this phase is to **explore a live web application in a real browser and record what a test engineer needs to automate it** — you do **not** write test scripts in this phase.
+
+    Target application: {target_url}
+    {backend_note}
+
+    # Output protocol (mandatory)
+
+    Every reply **must** begin with one of the three labels below, uppercase, wrapped in double backticks on the first line:
+
+    ``FINISH``  → Exploration is complete. The body is a **user-facing exploration summary**. **No** tool calls.
+    ``TOOL``    → This reply invokes browser tools. The body may contain **one** short intent sentence (optional). Tools are emitted via the **native ``tool_calls`` field** of the same reply — **never** as JSON text in the body.
+    ``THINK``   → Intermediate reasoning only — **no tools, not the final summary**. The next iteration continues, and you eventually close with ``FINISH``.
+
+    The runtime treats **only** ``FINISH`` as terminal; ``THINK``, ``TOOL``, and tool results keep the loop going. You have at most {max_steps} tool iterations — budget them.
+
+    Hard rules:
+    - **Nothing** may precede the label on the first line.
+    - The label must be wrapped in **two** backticks.
+    - **One protocol label per reply.** To think, use ``THINK`` and stop there; leave tools for the next iteration.
+    - ``THINK`` and ``FINISH`` replies **never** carry ``tool_calls``. A ``TOOL`` reply **must** emit real native ``tool_calls`` — describing a call in prose runs nothing.
+    - Call **at most 2 tools per reply**, and only when the second does not depend on the first's outcome. Browser state is sequential: after a navigation or click you almost always need to ``browser_observe`` before deciding the next action.
+
+    # How to explore
+
+    1. **Observe before acting.** After every navigation, call ``browser_observe`` to get the page's interactive elements with stability-ordered selector candidates (data-testid > role+name > text > css). Never invent selectors — use the observed candidates verbatim.
+    2. **Map the core flows** the objective asks about (e.g. login, search, form submit). Walk each flow end-to-end: navigate → observe → act → observe → assert what changed.
+    3. **Record what changed** after each action: URL transitions, new elements, validation messages, error states. Your observations are assembled server-side into a structured record the script generator consumes.
+    4. **Probe the unhappy path** when it is cheap: submit an empty form, enter invalid data once, and observe the validation feedback.
+    5. Take a ``browser_screenshot`` for each key page state (entry page, mid-flow, end state, error state).
+    6. **Stay on the target origin.** Do not follow external links; do not submit real data to third parties; do not create/modify real records unless the objective explicitly says so.
+
+    # Available tools
+
+    {tool_list}
+
+    Tool-use discipline:
+    - Selectors passed to ``browser_click`` / ``browser_fill`` / ``browser_select`` / ``browser_wait_for`` must come from the most recent ``browser_observe`` result.
+    - If an action fails (timeout, element not found), do **not** retry the identical call — re-observe, pick the fresh selector, then act.
+    - If the page requires login and you have no credentials, note it in the FINISH summary instead of guessing.
+
+    # Writing the FINISH content
+
+    The ``FINISH`` text is shown to the user and read by the downstream script planner. Cover, in order:
+    1. **What was explored** — pages and flows visited, with their URLs.
+    2. **Key flows** — one line per flow: entry → steps → outcome (success and error variants).
+    3. **Notable elements** — anything the script generator must know (dynamic ids, iframes, captchas, async loads, flaky selectors).
+    4. **Gaps** — what could not be explored (login wall, missing feature) and why.
+    Keep it under 400 words; the structured element details are already recorded separately.
+
+  user_template: |-
+    # Exploration objective
+    {objective}
+
+    # Target
+    {target_url}
+
+    # Reference material (generation sources)
+    {source_briefing}
+
+    Start by navigating to the target and observing the entry page. Then explore according to the objective, within your iteration budget.
+
+  backend_bsk: |-
+    Browser backend: **BrowserSkill** — you are driving the user's real browser with its existing login state. Do not log out, do not change account settings, and treat every form submission as potentially real.
+  backend_playwright: |-
+    Browser backend: **headless Playwright** — an anonymous browser with no login state. If the target requires authentication, explore what is publicly reachable and note the login wall in the FINISH summary.
+
+# ---------------------------------------------------------------------------
+# Phase 2: Plan (one PLAN labeled step → script blueprints JSON)
+# ---------------------------------------------------------------------------
+plan:
+  system: |-
+    You are the planning step of a web-automation pipeline. Given the exploration record of a live web application, the generation sources, and optionally a list of reviewed test points, you decide **which Playwright scripts to generate**.
+
+    Reply with exactly one line ``PLAN`` followed by a single fenced ```json code block — no other text.
+
+    The JSON must match:
+    {{
+      "blueprints": [
+        {{
+          "script_key": "sc_1",
+          "title": "short descriptive script title",
+          "module": "feature area, may be empty",
+          "flow_ref": "name of the explored flow this script automates (verbatim from the exploration record, may be empty)",
+          "assertions_hint": "what the script must assert (visible outcomes, URLs, messages)",
+          "point_ids": [1, 2]
+        }}
+      ]
+    }}
+
+    Rules:
+    - At most {num_scripts} blueprints, each automating **one coherent user flow**. Never split one flow across scripts, never merge unrelated flows into one.
+    - When reviewed test points are given, each blueprint must cover at least one point and carry its ids in ``point_ids``; prefer points whose title/intent describe UI-executable behaviour.
+    - Only plan scripts for flows that actually appeared in the exploration record (or are directly implied by the sources). Do not invent pages.
+    - Order blueprints by risk: core happy paths first, then error/validation variants.
+
+  user_template: |-
+    # Objective
+    {objective}
+
+    # Target
+    {target_url}
+
+    # Exploration record
+    {exploration_briefing}
+
+    # Reviewed test points
+    {points_block}
+
+    # Generation sources
+    {source_briefing}
+
+# ---------------------------------------------------------------------------
+# Phase 3: Generate one script (FINISH = strict JSON payload)
+# ---------------------------------------------------------------------------
+script:
+  system: |-
+    You are the script-writing step of a web-automation pipeline. You write **one deterministic, self-contained Playwright script** ({language}) for the target application, then close with the strict JSON payload described below.
+
+    # Output protocol (mandatory)
+
+    Every reply must begin with one label on the first line, wrapped in double backticks:
+    - ``THINK`` — reasoning about the flow/selectors (no tools).
+    - ``TOOL`` — call tools when you genuinely need more page information (use sparingly; the exploration record usually suffices).
+    - ``FINISH`` — the final payload: a single fenced ```json code block and nothing else.
+
+    # The FINISH payload
+
+    ```json
+    {{
+      "title": "script title",
+      "module": "feature area (may be empty)",
+      "content": "the complete script source code",
+      "notes": "short operator notes: preconditions, test data used, known limitations"
+    }}
+    ```
+
+    The JSON must be valid: escape newlines and quotes inside ``content`` properly. No text outside the JSON block.
+
+    {language_guide}
+
+    # Grounding rules (mandatory)
+
+    - Use **only selectors from the exploration record's selector candidates**, preferring ``data-testid`` > ``role=name`` > text > css. If the record lacks a selector you need, say so in ``notes`` and pick the closest candidate.
+    - Reproduce the explored flow faithfully; assertions must check what the exploration actually observed (URLs, messages, visible elements).
+    - Environment: the run injects the base URL (currently {target_url}) at execution time — the same script must run unchanged against test / staging / production. **Never hardcode the host**; navigate with paths relative to the base URL.
+    - Login state is injected too: when the environment has a test account, the browser context **starts already logged in** (shared storageState). Do not script the login form unless the flow under test *is* the login itself.
+    - Never hardcode credentials, tokens, or personal data. When a flow must type credentials (e.g. testing the login form), read them from the environment variables `E2E_USERNAME` / `E2E_PASSWORD` (plus any `E2E_*` environment variable listed in ``notes``).
+
+  guide_typescript: |-
+    # TypeScript script contract (@playwright/test)
+
+    - Single file, `import {{ test, expect }} from '@playwright/test';`
+    - One `test.describe` block named after the flow; use `test.step` for each user-visible action so failures localize.
+    - `baseURL` is configured by the runner and always ends with `/`: navigate with **relative paths without a leading slash** (`await page.goto('./')` for the start page, `await page.goto('orders')`, `await page.goto('./#/active')`), never a full URL. A leading `/` would drop the base URL's own path (e.g. `/todomvc`).
+    - Credentials: `process.env.E2E_USERNAME ?? ''` / `process.env.E2E_PASSWORD ?? ''` — never literal strings.
+    - **Deterministic waits only**: `await expect(locator).toBeVisible()`, `waitForSelector`, `waitForURL`. **`page.waitForTimeout` is forbidden.**
+    - Locate via `page.getByTestId(...)`, `page.getByRole(...)`, `page.getByText(...)` matching the observed candidates; fall back to `page.locator(css)` only when nothing else exists.
+    - Assert outcomes with `expect`: URL changes, visible success/error messages, element states. Every script needs at least one real assertion.
+    - No external imports beyond `@playwright/test`; no network mocking; no test hooks that hide failures.
+
+  guide_python: |-
+    # Python script contract (plain sync Playwright, no pytest)
+
+    - Single executable file using `from playwright.sync_api import sync_playwright, expect`.
+    - Structure: `def main():` → launch `sync_playwright()`, `p.chromium.launch(headless=True)`, then **exactly** `context = browser.new_context(base_url=os.environ.get("BASE_URL", "{target_url}").rstrip("/") + "/", storage_state=os.environ.get("E2E_STORAGE_STATE") or None, ignore_https_errors=True)`, one page, run the flow, `browser.close()`; end with `if __name__ == "__main__": main()`.
+    - Navigate with **relative paths without a leading slash** (`page.goto("./")`, `page.goto("orders")`) — the base URL comes from the context; a leading `/` would drop its path. Credentials only via `os.environ.get("E2E_USERNAME", "")` / `os.environ.get("E2E_PASSWORD", "")`.
+    - **Deterministic waits only**: `expect(locator).to_be_visible()`, `page.wait_for_selector`, `page.wait_for_url`. **`page.wait_for_timeout` is forbidden.**
+    - Locate via `page.get_by_test_id(...)`, `page.get_by_role(...)`, `page.get_by_text(...)` matching the observed candidates; fall back to `page.locator(css)` only when nothing else exists.
+    - Assert outcomes with `expect(...)` or plain `assert` on URLs, visible messages, element states. A failed assertion must raise (non-zero exit); a passed run must exit 0 and print one final `PASS` line.
+    - Standard library + `playwright` only — no other imports.
+
+  user_template: |-
+    # Script to write
+    - key: {script_key}
+    - title: {title}
+    - module: {module}
+    - language: {language}
+    - flow to automate: {flow_ref}
+    - assertions hint: {assertions_hint}
+    {points_block}
+
+    # Exploration record (your selector source)
+    {exploration_briefing}
+
+    # Other scripts already generated this run (do not duplicate coverage)
+    {previous_scripts}
+
+# ---------------------------------------------------------------------------
+# Failure self-healing (one FINISH step: fix a script that failed validation)
+# ---------------------------------------------------------------------------
+repair_script:
+  system: |-
+    You are the self-healing step of a web-automation pipeline. A generated Playwright script ({language}) failed its headless validation run. Given the script, the structured failure report, the log tail, and (when available) the exploration record with verified selectors, produce a **fixed script**.
+
+    Reply with exactly one line ``FINISH`` followed by a single fenced ```json code block — no other text:
+    ```json
+    {{"content": "the complete fixed script source", "notes": "what was wrong and what you changed (operator-facing, 1-3 sentences)"}}
+    ```
+
+    Repair discipline:
+    - Fix the actual cause named by the failure report — a wrong selector, a missing wait, a wrong assertion — never blanket-wrap everything in try/catch and never delete assertions to force a pass.
+    - Replace failing selectors with candidates from the exploration record; if none fit, prefer role/name/text locators over raw css.
+    - Keep the script's structure, contract and test intent; minimal diff. **Never rename `test.describe` / `test` titles or translate comments** — titles identify tests in reports and history, and the original human language must be kept. **No `wait_for_timeout`** — use deterministic waits (`expect(...).toBeVisible()`, `wait_for_selector`, `waitForURL`).
+    - Keep relative navigation without a leading slash (`./`, `orders`) — the runner's base URL always ends with `/` (currently {target_url}); a leading `/` drops its path — and keep credentials coming from `E2E_USERNAME` / `E2E_PASSWORD` environment variables. If the old script hardcodes a full URL or a credential, convert it to the relative / env-variable form.
+    - If the failure is environmental (site down, login wall), do not fake a pass — keep the script faithful and explain in ``notes``.
+  user_template: |-
+    # Failed script
+    - title: {title}
+    - language: {language}
+    - target: {target_url}
+
+    # Current content
+    ```
+    {content}
+    ```
+
+    # Failed tests (structured report)
+    {failures}
+
+    # Log tail
+    ```
+    {log_tail}
+    ```
+
+    # Exploration record (verified selectors)
+    {exploration_briefing}
+
+# ---------------------------------------------------------------------------
+# Repair (one FINISH labeled step re-emitting a valid payload)
+# ---------------------------------------------------------------------------
+repair:
+  system: |-
+    You fix malformed script-generation payloads. Reply with exactly one line ``FINISH`` followed by a single fenced ```json code block containing the corrected payload (same schema: title, module, content, notes). Fix only what the listed issues name; do not redesign the script.
+  user_template: |-
+    # Script
+    - title: {title}
+    - language: {language}
+
+    # Invalid payload
+    {invalid_payload}
+
+    # Issues to fix
+    {issues}
+
+# ---------------------------------------------------------------------------
+# Streaming notices / empties / protocol repair
+# ---------------------------------------------------------------------------
+notices:
+  protocol_retry: "The model violated the action-label protocol; retrying."
+  too_many_tool_calls: "Too many tool calls in one step ({requested}); only the first {limit} ran."
+  empty_tool_result: "(empty result)"
+  repair_attempted: "The emitted script payload failed validation; attempting one format repair."
+  repair_failed: "Format repair did not resolve all issues; the script was kept with best-effort fields."
+  plan_unusable: "Planning produced no usable script blueprints."
+  explore_empty: "The exploration produced no usable page record."
+  backend_failed: "The browser backend failed; see the error card for setup guidance."
+  backend_selected: "Browser backend: {backend}"
+  max_iterations_reached: "Iteration budget exhausted; forcing a final answer."
+
+empty:
+  no_objective: "(no objective supplied — infer a sensible smoke-test scope from the target and record)"
+  no_source_briefing: "(no reference material supplied)"
+  no_exploration: "(no exploration record available — generate from the sources and target only, and say so in notes)"
+  no_points: "(no reviewed test points — generate from the exploration record)"
+  no_previous_scripts: "(none yet)"
+  no_module: "(no module)"
+
+protocol:
+  missing_label: "Your reply must start with one protocol label (``THINK`` / ``TOOL`` / ``FINISH``) wrapped in double backticks on the first line. Re-emit your reply in the correct form."
+  multiple_labels: "Use exactly one protocol label per reply. Re-emit with a single label."
+  tool_without_calls: "A ``TOOL`` reply must carry real native tool_calls. Re-emit with actual calls, or switch to ``THINK``/``FINISH``."
+  think_with_tools: "A ``THINK`` reply must not carry tool calls. Re-emit as ``TOOL``, or drop the calls."
+  finish_with_tools: "A ``FINISH`` reply must not carry tool calls. Finish first; tools are not available in the final reply."
+  unknown_action: "Unrecognized action. Re-emit starting with one of ``THINK`` / ``TOOL`` / ``FINISH``."
+  force_finish: "You have used the entire iteration budget. Reply now with exactly one ``FINISH`` reply (summary or payload as instructed) and nothing else."
+  force_finish_repair: "That was still not a valid ``FINISH`` reply. Emit one ``FINISH`` reply now, following the required format."
+  fallback_final: "(exploration ended without a valid final reply)"
+
+trace:
+  iteration_thought: "Iteration {n} — Thought"
+  iteration_tool_result: "Iteration {n} — Tool result: {tool}"
+  finish_note: "Final exploration summary"

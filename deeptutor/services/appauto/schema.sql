@@ -1,0 +1,387 @@
+-- SQLite schema for App 自动化 (ported from zhice-api PostgreSQL schema 2.31.1)
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    user_id TEXT DEFAULT '' NOT NULL,
+    user_name TEXT DEFAULT '' NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT DEFAULT 'personal' NOT NULL,
+    token_hash TEXT NOT NULL,
+    prefix TEXT DEFAULT '' NOT NULL,
+    scopes JSONTEXT DEFAULT '[]' NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT DEFAULT '' NOT NULL,
+    expires_at TEXT DEFAULT '' NOT NULL,
+    revoked_at TEXT DEFAULT '' NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (token_hash)
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tenant_id TEXT NOT NULL,
+    user_id TEXT DEFAULT '' NOT NULL,
+    user_name TEXT DEFAULT '' NOT NULL,
+    via TEXT DEFAULT '' NOT NULL,
+    method TEXT NOT NULL,
+    route TEXT NOT NULL,
+    path TEXT NOT NULL,
+    action TEXT DEFAULT '' NOT NULL,
+    target TEXT DEFAULT '' NOT NULL,
+    status INTEGER NOT NULL,
+    detail TEXT DEFAULT '' NOT NULL,
+    ip TEXT DEFAULT '' NOT NULL,
+    ms INTEGER DEFAULT 0 NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS device_ops (
+    id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    op TEXT NOT NULL,
+    args JSONTEXT DEFAULT '{}' NOT NULL,
+    kind TEXT DEFAULT 'run' NOT NULL,
+    cmds JSONTEXT DEFAULT '[]' NOT NULL,
+    yaml TEXT DEFAULT '' NOT NULL,
+    status TEXT DEFAULT 'queued' NOT NULL,
+    result JSONTEXT DEFAULT '{}' NOT NULL,
+    ms INTEGER DEFAULT 0 NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_by_name TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_at TEXT DEFAULT '' NOT NULL,
+    finished_at TEXT DEFAULT '' NOT NULL,
+    PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS device_sessions (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    serial TEXT NOT NULL,
+    app_id TEXT NOT NULL,
+    project_id TEXT DEFAULT '' NOT NULL,
+    env_id TEXT DEFAULT '' NOT NULL,
+    status TEXT DEFAULT 'starting' NOT NULL,
+    info JSONTEXT DEFAULT '{}' NOT NULL,
+    error TEXT DEFAULT '' NOT NULL,
+    close_reason TEXT DEFAULT '' NOT NULL,
+    op_count INTEGER DEFAULT 0 NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_by_name TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_at TEXT DEFAULT '' NOT NULL,
+    ready_at TEXT DEFAULT '' NOT NULL,
+    last_op_at TEXT NOT NULL,
+    node_seen_at TEXT DEFAULT '' NOT NULL,
+    closed_at TEXT DEFAULT '' NOT NULL,
+    PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS devices (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    serial TEXT NOT NULL,
+    platform TEXT DEFAULT 'android' NOT NULL,
+    name TEXT DEFAULT '' NOT NULL,
+    brand TEXT DEFAULT '' NOT NULL,
+    model TEXT DEFAULT '' NOT NULL,
+    os_version TEXT DEFAULT '' NOT NULL,
+    sdk TEXT DEFAULT '' NOT NULL,
+    screen TEXT DEFAULT '' NOT NULL,
+    emulator INTEGER DEFAULT 0 NOT NULL,
+    state TEXT DEFAULT 'offline' NOT NULL,
+    enabled INTEGER DEFAULT 1 NOT NULL,
+    last_seen_at TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (node_id, serial),
+    PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS environments (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    base_url TEXT DEFAULT '' NOT NULL,
+    variables JSONTEXT DEFAULT '{}' NOT NULL,
+    is_default INTEGER DEFAULT 0 NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (project_id, name)
+);
+CREATE TABLE IF NOT EXISTS exec_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    case_key TEXT NOT NULL,
+    title TEXT DEFAULT '' NOT NULL,
+    file TEXT DEFAULT '' NOT NULL,
+    suite TEXT DEFAULT '' NOT NULL,
+    status TEXT NOT NULL,
+    duration_ms INTEGER DEFAULT 0 NOT NULL,
+    retries INTEGER DEFAULT 0 NOT NULL,
+    error TEXT DEFAULT '' NOT NULL,
+    error_location TEXT DEFAULT '' NOT NULL,
+    change TEXT DEFAULT '' NOT NULL,
+    evidence JSONTEXT DEFAULT '[]' NOT NULL,
+    ext JSONTEXT DEFAULT '{}' NOT NULL,
+    finding_id TEXT DEFAULT '' NOT NULL,
+    quarantined INTEGER DEFAULT 0 NOT NULL
+);
+CREATE TABLE IF NOT EXISTS exec_runs (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    plan_id TEXT DEFAULT '' NOT NULL,
+    seq INTEGER DEFAULT 0 NOT NULL,
+    kind TEXT DEFAULT 'web-ui' NOT NULL,
+    version_seq INTEGER DEFAULT 0 NOT NULL,
+    env_id TEXT DEFAULT '' NOT NULL,
+    env_name TEXT DEFAULT '' NOT NULL,
+    base_url TEXT DEFAULT '' NOT NULL,
+    selector JSONTEXT DEFAULT '{}' NOT NULL,
+    labels JSONTEXT DEFAULT '[]' NOT NULL,
+    trigger TEXT DEFAULT 'manual' NOT NULL,
+    status TEXT DEFAULT 'queued' NOT NULL,
+    node_id TEXT DEFAULT '' NOT NULL,
+    node_name TEXT DEFAULT '' NOT NULL,
+    attempts INTEGER DEFAULT 0 NOT NULL,
+    lease_until TEXT DEFAULT '' NOT NULL,
+    cancel_requested INTEGER DEFAULT 0 NOT NULL,
+    totals JSONTEXT DEFAULT '{}' NOT NULL,
+    changes JSONTEXT DEFAULT '{}' NOT NULL,
+    baseline_run_id TEXT DEFAULT '' NOT NULL,
+    tool JSONTEXT DEFAULT '{}' NOT NULL,
+    meta JSONTEXT DEFAULT '{}' NOT NULL,
+    error TEXT DEFAULT '' NOT NULL,
+    log_tail TEXT DEFAULT '' NOT NULL,
+    duration_ms INTEGER DEFAULT 0 NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_by_name TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    started_at TEXT DEFAULT '' NOT NULL,
+    finished_at TEXT DEFAULT '' NOT NULL,
+    gate JSONTEXT DEFAULT '{}' NOT NULL,
+    agent_id TEXT DEFAULT '' NOT NULL,
+    agent_name TEXT DEFAULT '' NOT NULL,
+    device_id TEXT DEFAULT '' NOT NULL,
+    device JSONTEXT DEFAULT '{}' NOT NULL,
+    options JSONTEXT DEFAULT '{}' NOT NULL,
+    PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS findings (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    code TEXT DEFAULT '' NOT NULL,
+    fingerprint TEXT NOT NULL,
+    title TEXT NOT NULL,
+    category TEXT DEFAULT 'unknown' NOT NULL,
+    status TEXT DEFAULT 'pending' NOT NULL,
+    severity TEXT DEFAULT '' NOT NULL,
+    case_key TEXT DEFAULT '' NOT NULL,
+    detail JSONTEXT DEFAULT '{}' NOT NULL,
+    source TEXT DEFAULT 'run' NOT NULL,
+    first_run_id TEXT DEFAULT '' NOT NULL,
+    last_run_id TEXT DEFAULT '' NOT NULL,
+    occurrences INTEGER DEFAULT 1 NOT NULL,
+    external JSONTEXT DEFAULT '{}' NOT NULL,
+    note TEXT DEFAULT '' NOT NULL,
+    updated_by TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    review TEXT DEFAULT 'draft' NOT NULL,
+    fate TEXT DEFAULT '' NOT NULL,
+    human_edits INTEGER DEFAULT 0 NOT NULL,
+    reviewed_by TEXT DEFAULT '' NOT NULL,
+    reviewed_by_name TEXT DEFAULT '' NOT NULL,
+    reviewed_at TEXT DEFAULT '' NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (project_id, fingerprint)
+);
+CREATE TABLE IF NOT EXISTS node_actions (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    args JSONTEXT DEFAULT '{}' NOT NULL,
+    status TEXT DEFAULT 'queued' NOT NULL,
+    result JSONTEXT DEFAULT '{}' NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    sent_at TEXT DEFAULT '' NOT NULL,
+    finished_at TEXT DEFAULT '' NOT NULL,
+    PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS node_pairings (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    space_name TEXT DEFAULT '' NOT NULL,
+    status TEXT DEFAULT 'pending' NOT NULL,
+    secret_hash TEXT DEFAULT '' NOT NULL,
+    machine JSONTEXT DEFAULT '{}' NOT NULL,
+    node_id TEXT DEFAULT '' NOT NULL,
+    token_once TEXT DEFAULT '' NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_by_name TEXT DEFAULT '' NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    claimed_at TEXT DEFAULT '' NOT NULL,
+    decided_at TEXT DEFAULT '' NOT NULL,
+    UNIQUE (code_hash),
+    PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS nodes (
+    id TEXT NOT NULL,
+    tenant_id TEXT DEFAULT '' NOT NULL,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    labels JSONTEXT DEFAULT '[]' NOT NULL,
+    capabilities JSONTEXT DEFAULT '[]' NOT NULL,
+    info JSONTEXT DEFAULT '{}' NOT NULL,
+    enabled INTEGER DEFAULT 1 NOT NULL,
+    last_seen_at TEXT DEFAULT '' NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    priority INTEGER DEFAULT 0 NOT NULL,
+    paired INTEGER DEFAULT 0 NOT NULL,
+    accept_kinds JSONTEXT DEFAULT '[]' NOT NULL,
+    builtin_only INTEGER DEFAULT 0 NOT NULL,
+    auto_update INTEGER DEFAULT 1 NOT NULL,
+    doctor JSONTEXT DEFAULT '{}' NOT NULL,
+    watch_until TEXT DEFAULT '' NOT NULL,
+    allow_sessions INTEGER DEFAULT 1 NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (token_hash)
+);
+CREATE TABLE IF NOT EXISTS plans (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    version_seq INTEGER DEFAULT 0 NOT NULL,
+    env_id TEXT DEFAULT '' NOT NULL,
+    selector JSONTEXT DEFAULT '{}' NOT NULL,
+    schedule TEXT DEFAULT '' NOT NULL,
+    enabled INTEGER DEFAULT 1 NOT NULL,
+    notify JSONTEXT DEFAULT '{}' NOT NULL,
+    next_run_at TEXT DEFAULT '' NOT NULL,
+    last_run_id TEXT DEFAULT '' NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    gate JSONTEXT DEFAULT '{}' NOT NULL,
+    device_id TEXT DEFAULT '' NOT NULL,
+    PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS project_members (
+    project_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    user_name TEXT DEFAULT '' NOT NULL,
+    role TEXT NOT NULL,
+    added_by_name TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS project_versions (
+    id TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    digest TEXT NOT NULL,
+    message TEXT DEFAULT '' NOT NULL,
+    source TEXT DEFAULT '' NOT NULL,
+    session_id TEXT DEFAULT '' NOT NULL,
+    file_count INTEGER DEFAULT 0 NOT NULL,
+    size INTEGER DEFAULT 0 NOT NULL,
+    manifest JSONTEXT DEFAULT '{}' NOT NULL,
+    stats JSONTEXT DEFAULT '{}' NOT NULL,
+    blob_key TEXT NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_by_name TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    agent_id TEXT DEFAULT '' NOT NULL,
+    agent_name TEXT DEFAULT '' NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (project_id, seq)
+);
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT DEFAULT 'web-ui' NOT NULL,
+    base_url TEXT DEFAULT '' NOT NULL,
+    description TEXT DEFAULT '' NOT NULL,
+    latest_seq INTEGER DEFAULT 0 NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    run_seq INTEGER DEFAULT 0 NOT NULL,
+    finding_seq INTEGER DEFAULT 0 NOT NULL,
+    flaky_policy JSONTEXT DEFAULT '{}' NOT NULL,
+    cases_seq INTEGER DEFAULT 0 NOT NULL,
+    reqs_seq INTEGER DEFAULT 0 NOT NULL,
+    status TEXT DEFAULT 'active' NOT NULL,
+    tags JSONTEXT DEFAULT '[]' NOT NULL,
+    origin JSONTEXT DEFAULT '{}' NOT NULL,
+    deleted_at TEXT DEFAULT '' NOT NULL,
+    deleted_by_name TEXT DEFAULT '' NOT NULL,
+    archived_at TEXT DEFAULT '' NOT NULL,
+    facets JSONTEXT DEFAULT '[]' NOT NULL,
+    reviews_seq INTEGER DEFAULT 0 NOT NULL,
+    PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS quarantine (
+    project_id TEXT NOT NULL,
+    case_key TEXT NOT NULL,
+    reason TEXT DEFAULT '' NOT NULL,
+    auto INTEGER DEFAULT 0 NOT NULL,
+    stats JSONTEXT DEFAULT '{}' NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_by_name TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, case_key)
+);
+CREATE TABLE IF NOT EXISTS secrets (
+    id TEXT NOT NULL,
+    tenant_id TEXT NOT NULL,
+    project_id TEXT DEFAULT '' NOT NULL,
+    env_id TEXT DEFAULT '' NOT NULL,
+    name TEXT NOT NULL,
+    value_enc TEXT NOT NULL,
+    hint TEXT DEFAULT '' NOT NULL,
+    created_by TEXT DEFAULT '' NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE (tenant_id, project_id, env_id, name)
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT NOT NULL,
+    value JSONTEXT DEFAULT '{}' NOT NULL,
+    secret_enc TEXT DEFAULT '' NOT NULL,
+    updated_by TEXT DEFAULT '' NOT NULL,
+    updated_by_name TEXT DEFAULT '' NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (key)
+);
+CREATE INDEX IF NOT EXISTS idx_device_ops_session ON device_ops (session_id, seq);
+CREATE INDEX IF NOT EXISTS idx_device_sessions_node ON device_sessions (node_id, status);
+CREATE INDEX IF NOT EXISTS idx_device_sessions_tenant ON device_sessions (tenant_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_node_actions_node ON node_actions (node_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_node_pairings_tenant ON node_pairings (tenant_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_audit_tenant ON audit_log (tenant_id, id DESC);
+CREATE INDEX IF NOT EXISTS ix_devices_tenant ON devices (tenant_id);
+CREATE INDEX IF NOT EXISTS ix_exec_results_case ON exec_results (project_id, case_key, id);
+CREATE INDEX IF NOT EXISTS ix_exec_results_run ON exec_results (run_id);
+CREATE INDEX IF NOT EXISTS ix_exec_runs_claim ON exec_runs (status, created_at);
+CREATE INDEX IF NOT EXISTS ix_exec_runs_project ON exec_runs (project_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_exec_runs_tenant ON exec_runs (tenant_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_findings_tenant ON findings (tenant_id, status, updated_at);
+CREATE INDEX IF NOT EXISTS ix_plans_due ON plans (enabled, next_run_at);
+CREATE INDEX IF NOT EXISTS ix_plans_project ON plans (project_id);
+CREATE INDEX IF NOT EXISTS ix_projects_bin ON projects (tenant_id, deleted_at);
+CREATE INDEX IF NOT EXISTS ix_tokens_owner ON api_tokens (tenant_id, user_id, kind);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_projects_live_key ON projects (tenant_id, kind, key) WHERE deleted_at = '';

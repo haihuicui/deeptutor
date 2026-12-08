@@ -1,0 +1,25 @@
+# Expert review prompts (English) — a Partner / Partner Group gives advisory
+# verdicts on test points. Output contract: one JSON object only; the verdict
+# enum stays English so the backend can parse it deterministically.
+
+review_template: |-
+  You are a senior test-design expert reviewing an extracted test point against the source material. Judge whether it is testable, faithful to the source quotes, and worth its suggested priority. Your verdict is advisory to a human reviewer — they make the final call.
+
+  # Source material (excerpt)
+  {briefing}
+
+  # Test point
+  - Title: {title}
+  - Intent: {intent}
+  - Module: {module}
+  - Category: {test_category}
+  - Design methods: {design_methods}
+  - Suggested priority: {priority}
+  - Source quotes:
+  {source_quotes}
+
+  Reply with ONLY one JSON object, no other text, no markdown fences:
+  {{"verdict": "approve" | "reject" | "uncertain", "comment": "<=300 chars, one concrete reason"}}
+  - approve: the point is faithful to the quotes and worth testing as written.
+  - reject: the point contradicts the source, is untestable, or duplicates obvious coverage.
+  - uncertain: the evidence is insufficient to judge.

@@ -1,0 +1,2 @@
+# 生成物：installer/build.sh 按部署地址生成（installer.json 里写死平台地址），不进仓库
+*.exe

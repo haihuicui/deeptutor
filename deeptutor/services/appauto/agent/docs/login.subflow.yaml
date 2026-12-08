@@ -1,0 +1,16 @@
+# mobile/subflows/login.yaml —— 从登录页登录，并关掉第一次进首页时的弹窗
+appId: chat.huice.shop
+---
+- extendedWaitUntil: {visible: {id: btn_login}, timeout: 10000}
+- tapOn: {id: input_username}
+- inputText: demo
+- tapOn: {id: input_password}
+- inputText: demo123
+- hideKeyboard
+- tapOn: {id: btn_login}
+- runFlow:
+    when:
+      visible: {id: btn_promo_close}
+    commands:
+      - tapOn: {id: btn_promo_close}
+- extendedWaitUntil: {visible: {id: tab_products}, timeout: 10000}

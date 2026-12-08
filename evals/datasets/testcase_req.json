@@ -1,0 +1,112 @@
+{
+  "suite": "testcase",
+  "description": "Requirement-text -> test points / test cases. requirement_text is self-contained (no KB needed). expected_coverage feeds the GEval coverage judge; quote ratios read the pipeline's own validator.",
+  "items": [
+    {
+      "id": "tc_zh_login",
+      "language": "zh",
+      "mode": "full",
+      "objective": "为账号登录接口设计测试用例",
+      "requirement_text": "登录接口 POST /api/v1/auth/login 需求说明:\n1. 入参为 username(邮箱格式)与 password(8-64 位,至少含一个字母和一个数字)。参数缺失或格式非法时返回 HTTP 422,错误码 VALIDATION_FAILED,并逐字段给出错误明细。\n2. 凭据正确时返回 HTTP 200,签发 access_token(有效期 7200 秒)与 refresh_token(有效期 30 天),响应体不含密码等敏感字段。\n3. 密码错误返回 HTTP 401,错误码 AUTH_INVALID_CREDENTIALS;同一账号 60 分钟内连续失败 5 次,账号锁定 30 分钟,锁定期间登录返回 HTTP 423,错误码 ACCOUNT_LOCKED,并提示剩余锁定时间。\n4. 用户名不存在时同样返回 AUTH_INVALID_CREDENTIALS(不得泄露账号是否存在)。\n5. 接口限流:同一 IP 每分钟最多 20 次登录请求,超出返回 HTTP 429,错误码 RATE_LIMITED,响应头携带 Retry-After。\n6. 登录成功后需写入审计日志(操作人、IP、时间、结果),日志落库失败不得影响登录主流程。",
+      "num_cases": 8,
+      "expected_coverage": [
+        "合法凭据登录成功并签发 access_token 与 refresh_token",
+        "参数缺失或格式非法返回 422 VALIDATION_FAILED",
+        "密码错误返回 401 AUTH_INVALID_CREDENTIALS",
+        "连续失败 5 次触发账号锁定,锁定期间返回 423 ACCOUNT_LOCKED",
+        "用户名不存在与密码错误返回相同错误码(防账号枚举)",
+        "触发限流返回 429 RATE_LIMITED 且带 Retry-After",
+        "access_token 有效期为 7200 秒",
+        "审计日志落库失败不影响登录主流程"
+      ],
+      "expected_categories": [
+        "functional",
+        "security"
+      ],
+      "min_quote_verified_ratio": 0.7,
+      "tags": [
+        "api",
+        "auth"
+      ]
+    },
+    {
+      "id": "tc_en_cart",
+      "language": "en",
+      "mode": "analysis",
+      "objective": "Design test points for the shopping cart service",
+      "requirement_text": "Shopping cart service requirements:\n1. A cart holds at most 99 distinct SKUs; adding the 100th distinct SKU fails with error CART_FULL. Quantity per SKU is 1-999; setting quantity 0 removes the line.\n2. Adding a SKU already in the cart merges quantities; if the merged quantity exceeds stock, the line is capped at available stock and a STOCK_CAPPED warning is returned.\n3. Cart totals recompute on every mutation: subtotal = sum(line_price * qty); promotions apply after subtotal; a promotion that would make the total negative is rejected with PROMO_NOT_APPLICABLE.\n4. Anonymous carts persist for 7 days and merge into the user cart on login; on conflict (same SKU in both), the user-cart quantity wins.\n5. Price changes between add-to-cart and checkout are surfaced as PRICE_CHANGED warnings at checkout review, never silently applied.\n6. All cart mutations are idempotent via a client-supplied Idempotency-Key header; replays within 24 hours return the original response.",
+      "num_cases": 8,
+      "expected_coverage": [
+        "Adding the 100th distinct SKU fails with CART_FULL",
+        "Quantity boundaries 1 and 999, and quantity 0 removes the line",
+        "Merging quantities caps at available stock with STOCK_CAPPED warning",
+        "Promotion making the total negative is rejected",
+        "Anonymous cart merges into user cart on login with user quantity winning conflicts",
+        "Price changes surface PRICE_CHANGED warnings at checkout review",
+        "Idempotency-Key replay within 24 hours returns the original response"
+      ],
+      "expected_categories": [
+        "functional",
+        "api"
+      ],
+      "min_quote_verified_ratio": 0.7,
+      "tags": [
+        "cart",
+        "ecommerce"
+      ]
+    },
+    {
+      "id": "tc_zh_refund",
+      "language": "zh",
+      "mode": "analysis",
+      "objective": "为课程订单退款流程提取测试点",
+      "requirement_text": "课程订单退款流程需求:\n1. 年度会员订单支付后 30 天内可申请全额退款;月度会员订单为 14 天;超过期限入口置灰并提示原因。\n2. 已观看进度超过 20% 的课程订单不允许退款,申请时返回错误码 REFUND_PROGRESS_EXCEEDED。\n3. 退款申请提交后进入审核队列,审核时限为 48 小时;审核通过后 5-10 个工作日内原路退回。\n4. 使用优惠券的订单退款时,优惠券面额不退,仅退实付金额;未过期优惠券在订单全额退款后自动返还。\n5. 同一订单最多发起 3 次退款申请,超过后锁定退款入口,需人工客服介入。\n6. 退款审核驳回必须填写驳回原因,并通过站内信与邮件通知用户。",
+      "num_cases": 8,
+      "expected_coverage": [
+        "年度会员 30 天内可全额退款,月度会员 14 天",
+        "超过退款期限入口置灰",
+        "观看进度超过 20% 拒绝退款并返回 REFUND_PROGRESS_EXCEEDED",
+        "审核时限 48 小时,通过后 5-10 个工作日原路退回",
+        "使用优惠券的订单仅退实付金额",
+        "全额退款后未过期优惠券自动返还",
+        "同一订单最多 3 次退款申请,超过需人工介入",
+        "驳回必须填写原因并双通道通知用户"
+      ],
+      "expected_categories": [
+        "functional"
+      ],
+      "min_quote_verified_ratio": 0.7,
+      "tags": [
+        "refund",
+        "orders"
+      ]
+    },
+    {
+      "id": "tc_en_password_reset",
+      "language": "en",
+      "mode": "analysis",
+      "objective": "Design test points for the password reset flow",
+      "requirement_text": "Password reset flow requirements:\n1. Reset requests accept an email address; the API always returns HTTP 202 regardless of whether the email is registered (no account enumeration).\n2. Reset links contain a single-use token valid for 30 minutes; expired or reused tokens show an expiry page with a resend option.\n3. New passwords must be 8-64 chars with at least one letter and one digit, and must differ from the previous 5 passwords; violations return PASSWORD_POLICY_FAILED with per-rule details.\n4. A successful reset invalidates all existing sessions and refresh tokens for the account, and sends a security notification email.\n5. Reset requests are rate-limited to 3 per hour per email and 10 per hour per IP; exceeding returns HTTP 429 RATE_LIMITED.\n6. Accounts locked for suspicious activity cannot complete a reset until the lock clears; attempts return ACCOUNT_LOCKED.",
+      "num_cases": 8,
+      "expected_coverage": [
+        "Reset request always returns 202 to prevent account enumeration",
+        "Token is single-use and expires after 30 minutes",
+        "Expired or reused token shows expiry page with resend option",
+        "Password policy 8-64 chars with letter and digit, rejecting the previous 5 passwords",
+        "Successful reset invalidates all sessions and refresh tokens",
+        "Security notification email is sent after reset",
+        "Rate limits of 3 per hour per email and 10 per hour per IP",
+        "Locked accounts cannot reset until the lock clears"
+      ],
+      "expected_categories": [
+        "functional",
+        "security"
+      ],
+      "min_quote_verified_ratio": 0.7,
+      "tags": [
+        "auth",
+        "security"
+      ]
+    }
+  ]
+}

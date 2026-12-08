@@ -1,0 +1,549 @@
+{
+ "pages": [
+  {
+   "layout": "activity_login",
+   "title": "登录页",
+   "controls": [
+    {
+     "id": "logo",
+     "kind": "图片"
+    },
+    {
+     "id": "app_title",
+     "kind": "文字",
+     "text": "但问商城"
+    },
+    {
+     "id": "tab_password",
+     "kind": "文字",
+     "text": "密码登录"
+    },
+    {
+     "id": "tab_sms",
+     "kind": "文字",
+     "text": "验证码登录"
+    },
+    {
+     "id": "input_username",
+     "kind": "输入框",
+     "hint": "用户名"
+    },
+    {
+     "id": "input_password",
+     "kind": "输入框",
+     "hint": "密码"
+    },
+    {
+     "id": "input_phone",
+     "kind": "输入框",
+     "hint": "手机号"
+    },
+    {
+     "id": "input_code",
+     "kind": "输入框",
+     "hint": "验证码"
+    },
+    {
+     "id": "btn_get_code",
+     "kind": "按钮",
+     "text": "获取验证码"
+    },
+    {
+     "id": "text_tip",
+     "kind": "文字",
+     "hidden": true
+    },
+    {
+     "id": "text_error",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_login",
+     "kind": "按钮",
+     "text": "登录"
+    },
+    {
+     "id": "text_scene",
+     "kind": "文字",
+     "text": "测试场景：s0（点击切换）"
+    },
+    {
+     "id": "text_version",
+     "kind": "文字",
+     "text": "版本 1.0.0"
+    }
+   ]
+  },
+  {
+   "layout": "activity_home",
+   "title": "首页（底部页签）",
+   "controls": [
+    {
+     "id": "tab_products",
+     "kind": "文字",
+     "text": "商品"
+    },
+    {
+     "id": "tab_cart",
+     "kind": "文字",
+     "text": "购物车"
+    },
+    {
+     "id": "tab_orders",
+     "kind": "文字",
+     "text": "订单"
+    },
+    {
+     "id": "tab_me",
+     "kind": "文字",
+     "text": "我的"
+    }
+   ]
+  },
+  {
+   "layout": "dialog_promo",
+   "title": "活动弹窗（登录后首次进首页）",
+   "controls": [
+    {
+     "id": "promo_title",
+     "kind": "文字",
+     "text": "新人专享"
+    },
+    {
+     "id": "promo_text",
+     "kind": "文字",
+     "text": "标准配送满 199 元免运费\\n快去挑选心仪的商品吧"
+    },
+    {
+     "id": "btn_promo_go",
+     "kind": "按钮",
+     "text": "去看看"
+    },
+    {
+     "id": "btn_promo_close",
+     "kind": "按钮",
+     "text": "关闭"
+    }
+   ]
+  },
+  {
+   "layout": "page_products",
+   "title": "商品页",
+   "controls": [
+    {
+     "id": "input_search",
+     "kind": "输入框",
+     "hint": "搜索商品名称"
+    },
+    {
+     "id": "btn_search",
+     "kind": "按钮",
+     "text": "搜索"
+    },
+    {
+     "id": "cat_all",
+     "kind": "文字",
+     "text": "全部"
+    },
+    {
+     "id": "cat_digital",
+     "kind": "文字",
+     "text": "数码"
+    },
+    {
+     "id": "cat_book",
+     "kind": "文字",
+     "text": "图书"
+    },
+    {
+     "id": "cat_home",
+     "kind": "文字",
+     "text": "家居"
+    },
+    {
+     "id": "spinner_sort",
+     "kind": "下拉"
+    },
+    {
+     "id": "text_empty",
+     "kind": "文字",
+     "text": "没有找到商品",
+     "hidden": true
+    },
+    {
+     "id": "btn_load_more",
+     "kind": "按钮",
+     "text": "加载更多",
+     "hidden": true
+    },
+    {
+     "id": "text_no_more",
+     "kind": "文字",
+     "text": "没有更多了",
+     "hidden": true
+    },
+    {
+     "id": "loading",
+     "kind": "LinearLayout",
+     "hidden": true
+    },
+    {
+     "id": "text_loading",
+     "kind": "文字",
+     "text": "加载中…"
+    }
+   ]
+  },
+  {
+   "layout": "item_product",
+   "title": "商品页 · 每件商品一行",
+   "controls": [
+    {
+     "id": "product_row",
+     "kind": "LinearLayout"
+    },
+    {
+     "id": "product_name",
+     "kind": "文字"
+    },
+    {
+     "id": "product_category",
+     "kind": "文字"
+    },
+    {
+     "id": "product_price",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_add_cart",
+     "kind": "按钮",
+     "text": "加入购物车"
+    }
+   ]
+  },
+  {
+   "layout": "activity_product",
+   "title": "商品详情页",
+   "controls": [
+    {
+     "id": "detail_name",
+     "kind": "文字"
+    },
+    {
+     "id": "detail_category",
+     "kind": "文字"
+    },
+    {
+     "id": "detail_price",
+     "kind": "文字"
+    },
+    {
+     "id": "detail_rating",
+     "kind": "RatingView"
+    },
+    {
+     "id": "detail_rating_text",
+     "kind": "文字"
+    },
+    {
+     "id": "detail_desc",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_add_cart",
+     "kind": "按钮",
+     "text": "加入购物车"
+    },
+    {
+     "id": "btn_go_cart",
+     "kind": "按钮",
+     "text": "去购物车"
+    }
+   ]
+  },
+  {
+   "layout": "page_cart",
+   "title": "购物车页",
+   "controls": [
+    {
+     "id": "cart_empty",
+     "kind": "文字",
+     "text": "购物车是空的",
+     "hidden": true
+    },
+    {
+     "id": "cart_error",
+     "kind": "文字",
+     "hidden": true
+    },
+    {
+     "id": "cart_total",
+     "kind": "文字",
+     "text": "合计 ¥0.00"
+    },
+    {
+     "id": "btn_checkout",
+     "kind": "按钮",
+     "text": "去结算"
+    }
+   ]
+  },
+  {
+   "layout": "item_cart",
+   "title": "购物车页 · 每件商品一行",
+   "controls": [
+    {
+     "id": "cart_name",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_delete",
+     "kind": "文字",
+     "text": "删除"
+    },
+    {
+     "id": "cart_price",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_minus",
+     "kind": "按钮",
+     "text": "-"
+    },
+    {
+     "id": "cart_qty",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_plus",
+     "kind": "按钮",
+     "text": "+"
+    },
+    {
+     "id": "cart_subtotal",
+     "kind": "文字"
+    }
+   ]
+  },
+  {
+   "layout": "activity_checkout",
+   "title": "结算页",
+   "controls": [
+    {
+     "id": "input_receiver",
+     "kind": "输入框",
+     "hint": "请填写收货人"
+    },
+    {
+     "id": "input_phone",
+     "kind": "输入框",
+     "hint": "11 位手机号"
+    },
+    {
+     "id": "input_address",
+     "kind": "输入框",
+     "hint": "请填写收货地址"
+    },
+    {
+     "id": "radio_delivery",
+     "kind": "RadioGroup"
+    },
+    {
+     "id": "radio_standard",
+     "kind": "RadioButton",
+     "text": "标准配送（运费 8 元，满 199 元免运费）"
+    },
+    {
+     "id": "radio_express",
+     "kind": "RadioButton",
+     "text": "加急配送（运费 20 元）"
+    },
+    {
+     "id": "co_goods",
+     "kind": "文字"
+    },
+    {
+     "id": "co_shipping",
+     "kind": "文字"
+    },
+    {
+     "id": "co_payable",
+     "kind": "文字"
+    },
+    {
+     "id": "co_error",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_submit",
+     "kind": "按钮",
+     "text": "提交订单"
+    }
+   ]
+  },
+  {
+   "layout": "activity_order",
+   "title": "订单结果页",
+   "controls": [
+    {
+     "id": "order_title",
+     "kind": "文字",
+     "text": "订单提交成功",
+     "hidden": true
+    },
+    {
+     "id": "order_no",
+     "kind": "文字"
+    },
+    {
+     "id": "order_time",
+     "kind": "文字"
+    },
+    {
+     "id": "order_goods",
+     "kind": "文字"
+    },
+    {
+     "id": "order_shipping",
+     "kind": "文字"
+    },
+    {
+     "id": "order_payable",
+     "kind": "文字"
+    },
+    {
+     "id": "order_receiver",
+     "kind": "文字"
+    },
+    {
+     "id": "order_phone",
+     "kind": "文字"
+    },
+    {
+     "id": "order_address",
+     "kind": "文字"
+    },
+    {
+     "id": "order_delivery",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_view_orders",
+     "kind": "按钮",
+     "text": "查看我的订单",
+     "hidden": true
+    },
+    {
+     "id": "btn_continue",
+     "kind": "按钮",
+     "text": "继续购物",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "layout": "page_orders",
+   "title": "订单页",
+   "controls": [
+    {
+     "id": "orders_empty",
+     "kind": "文字",
+     "text": "还没有订单",
+     "hidden": true
+    }
+   ]
+  },
+  {
+   "layout": "item_order",
+   "title": "订单页 · 每个订单一行",
+   "controls": [
+    {
+     "id": "order_row",
+     "kind": "LinearLayout"
+    },
+    {
+     "id": "order_no",
+     "kind": "文字"
+    },
+    {
+     "id": "order_summary",
+     "kind": "文字"
+    },
+    {
+     "id": "order_time",
+     "kind": "文字"
+    },
+    {
+     "id": "order_amount",
+     "kind": "文字"
+    }
+   ]
+  },
+  {
+   "layout": "page_me",
+   "title": "「我的」页",
+   "controls": [
+    {
+     "id": "me_nickname",
+     "kind": "文字"
+    },
+    {
+     "id": "me_account",
+     "kind": "文字"
+    },
+    {
+     "id": "btn_rename",
+     "kind": "文字",
+     "text": "修改昵称"
+    },
+    {
+     "id": "switch_notify",
+     "kind": "开关"
+    },
+    {
+     "id": "btn_help",
+     "kind": "文字",
+     "text": "帮助中心"
+    },
+    {
+     "id": "btn_about",
+     "kind": "文字",
+     "text": "关于"
+    },
+    {
+     "id": "btn_logout",
+     "kind": "按钮",
+     "text": "退出登录"
+    }
+   ]
+  },
+  {
+   "layout": "dialog_input",
+   "title": "输入弹窗（改数量、改昵称）",
+   "controls": [
+    {
+     "id": "input_dialog",
+     "kind": "输入框"
+    },
+    {
+     "id": "dialog_error",
+     "kind": "文字"
+    }
+   ]
+  },
+  {
+   "layout": "item_line",
+   "title": "订单明细 · 一行",
+   "controls": [
+    {
+     "id": "line_name",
+     "kind": "文字"
+    },
+    {
+     "id": "line_amount",
+     "kind": "文字"
+    }
+   ]
+  }
+ ]
+}

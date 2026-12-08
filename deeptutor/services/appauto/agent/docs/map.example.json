@@ -1,0 +1,34 @@
+{
+  "app": "chat.huice.shop",
+  "app_version": "1.0.0",
+  "device": "emulator-5554（1080x2400，Android 14）",
+  "pages": [
+    {
+      "name": "登录页",
+      "reach": "清空数据后启动应用",
+      "elements": {
+        "用户名": "id=input_username",
+        "密码": "id=input_password",
+        "登录按钮": "id=btn_login",
+        "错误提示": "id=text_error"
+      },
+      "notes": ["登录失败时错误提示出现在登录按钮上方", "输入后键盘会挡住登录按钮，要先收起键盘"]
+    },
+    {
+      "name": "商品页",
+      "reach": "登录成功后；或底部「商品」",
+      "elements": {
+        "搜索框": "id=input_search",
+        "搜索按钮": "id=btn_search",
+        "分类": "id=cat_all / cat_digital / cat_book / cat_home",
+        "商品行": "id=product_row index=N（里面有 product_name、product_price、btn_add_cart）",
+        "底部导航": "id=tab_products / tab_cart / tab_orders / tab_me"
+      },
+      "notes": ["第一次登录后会弹「新人专享」窗口（id=btn_promo_close 关闭），第二次起不弹", "列表一屏约 6 行，更多要向上滑"]
+    }
+  ],
+  "popups": [
+    {"what": "新人专享", "when": "清空数据后第一次进入商品页", "close": "id=btn_promo_close"}
+  ],
+  "not_covered": ["商品详情里的评分是自己画的控件，界面上读不到星数"]
+}

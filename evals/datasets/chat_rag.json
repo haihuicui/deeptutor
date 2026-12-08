@@ -1,0 +1,88 @@
+{
+  "suite": "chat_rag",
+  "description": "Agentic chat RAG over the eval_kb corpus. Answers exist ONLY in the corpus documents, so faithfulness and contextual recall are meaningful.",
+  "items": [
+    {
+      "id": "chat_en_refund_window",
+      "language": "en",
+      "input": "What is the refund window for an annual CloudLearn plan?",
+      "expected_output": "Annual plans are eligible for a full refund within 30 days of purchase.",
+      "kb": "eval_kb",
+      "gold_context": [
+        "Annual plans: eligible for a full refund within 30 days of purchase."
+      ],
+      "tags": [
+        "billing"
+      ]
+    },
+    {
+      "id": "chat_en_rate_limit",
+      "language": "en",
+      "input": "I keep getting HTTP 429 from the CloudLearn API on the free tier. What limit am I hitting and what should I do?",
+      "expected_output": "The free tier allows 60 requests per minute per API key; when exceeded the API returns HTTP 429 with code RATE_LIMITED and a Retry-After header telling you how many seconds to wait.",
+      "kb": "eval_kb",
+      "gold_context": [
+        "Free tier: 60 requests per minute per API key.",
+        "When the limit is exceeded the API returns HTTP 429 with error code RATE_LIMITED and a Retry-After header in seconds."
+      ],
+      "tags": [
+        "api"
+      ]
+    },
+    {
+      "id": "chat_en_token_expiry",
+      "language": "en",
+      "input": "How long is a CloudLearn API access token valid, and what error do I get when it expires?",
+      "expected_output": "Access tokens are valid for 7200 seconds (2 hours); expired tokens are rejected with HTTP 401 and error code AUTH_TOKEN_EXPIRED.",
+      "kb": "eval_kb",
+      "gold_context": [
+        "POST /auth/token issues an access token valid for 7200 seconds (2 hours).",
+        "Expired or invalid tokens are rejected with HTTP 401 and error code AUTH_TOKEN_EXPIRED."
+      ],
+      "tags": [
+        "api"
+      ]
+    },
+    {
+      "id": "chat_zh_renewal_grace",
+      "language": "zh",
+      "input": "我的 CloudLearn 会员上周到期了,现在续费还能保留原来的等级和成长值吗?",
+      "expected_output": "可以。会员到期后 15 个自然日内续费可保留原会员等级与累计成长值;超过 15 日续费视为新购,成长值清零。",
+      "kb": "eval_kb",
+      "gold_context": [
+        "会员到期后 15 个自然日内续费,可保留原会员等级与累计成长值。",
+        "超过 15 日续费视为新购,成长值清零,等级重新计算。"
+      ],
+      "tags": [
+        "membership"
+      ]
+    },
+    {
+      "id": "chat_zh_order_timeout",
+      "language": "zh",
+      "input": "下单后多久不支付订单会被取消?大促期间有区别吗?",
+      "expected_output": "订单创建后 30 分钟内未支付会被系统自动取消并释放优惠;大促期间超时时间缩短为 10 分钟。",
+      "kb": "eval_kb",
+      "gold_context": [
+        "订单创建后 30 分钟内未完成支付,系统自动取消订单并释放占用的优惠。",
+        "大促期间(以活动页公告为准)超时时间缩短为 10 分钟。"
+      ],
+      "tags": [
+        "orders"
+      ]
+    },
+    {
+      "id": "chat_zh_refund_arrival",
+      "language": "zh",
+      "input": "退款审核通过后多久能到账?",
+      "expected_output": "审核通过的退款将在 5-10 个工作日内原路退回原支付方式,银行处理可能额外增加至多 3 个工作日。",
+      "kb": "eval_kb",
+      "gold_context": [
+        "审核通过的退款将在 5-10 个工作日内原路退回,银行处理可能额外增加至多 3 个工作日。"
+      ],
+      "tags": [
+        "billing"
+      ]
+    }
+  ]
+}

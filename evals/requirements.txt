@@ -1,0 +1,5 @@
+# Evaluation-only dependencies. Kept out of the project's own requirement
+# files so the harness stays zero-intrusion: install with
+#   pip install -r evals/requirements.txt
+deepeval>=3.0,<4.0
+pytest>=7.0.0

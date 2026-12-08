@@ -1,0 +1,13 @@
+# mobile/flows/TC-005-search-by-name.yaml —— 一条用例一个文件，文件名以用例编号开头
+appId: chat.huice.shop
+name: TC-005 按名称搜索只显示匹配的商品
+tags: [products]
+---
+- launchApp: {clearState: true}
+- runFlow: ../subflows/login.yaml
+- tapOn: {id: input_search}
+- inputText: 数据线
+- hideKeyboard
+- tapOn: {id: btn_search}
+- assertVisible: "USB-C 数据线"
+- assertNotVisible: "Kindle 阅读器"
