@@ -946,9 +946,19 @@ async def _self_test_generated_scripts(
             continue
 
         deadline = time.time() + SELF_TEST_TIMEOUT_S
+        next_beat = time.time() + 45
         final: dict[str, Any] = {}
         while time.time() < deadline:
             await asyncio.sleep(2)
+            # Keep the UI socket alive: the client finalises after 5 minutes
+            # without any frame, and one headless run can take that long.
+            if time.time() >= next_beat:
+                next_beat = time.time() + 45
+                await entry.bus.progress(
+                    f"[{index}/{len(scripts)}] Self-test still running: {title}",
+                    source="webauto",
+                    stage="self_testing",
+                )
             run = store.get_exec_run(run_id) or {}
             if str(run.get("status") or "") in ("passed", "failed", "error", "cancelled"):
                 final = run
