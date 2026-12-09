@@ -344,8 +344,12 @@ DEFAULT_TESTCASE_PARAMS: dict[str, Any] = {
 }
 
 DEFAULT_WIKI_PARAMS: dict[str, Any] = {
-    "outline": {"max_tokens": 4000},
-    "page": {"max_tokens": 5000},
+    # Reasoning-capable models can spend a large share of the output budget on
+    # ``reasoning_content`` before emitting the JSON outline; a 4k ceiling
+    # routinely returned empty content (finish_reason=length). 8k leaves room
+    # for both. Page bodies are the longest single artefact, hence 6k.
+    "outline": {"max_tokens": 8000},
+    "page": {"max_tokens": 6000},
 }
 
 DEFAULT_WEBAUTO_PARAMS: dict[str, Any] = {

@@ -51,6 +51,12 @@ _DOC_MAX_CHARS = 12_000
 _CORPUS_MAX_CHARS = 60_000
 _MAX_PAGES = 20
 
+# Keys the outline model has been observed to wrap its page list in. The
+# prompt asks for ``pages``; the others are tolerated so a slightly different
+# shape (or a model that nests the list under its own label) still parses
+# instead of failing the whole build.
+_PAGE_LIST_KEYS = ("pages", "outline", "wiki_pages", "page_list", "sections", "items")
+
 
 class WikiDigestPipeline:
     """One-shot orchestrator per build: instantiate, call :meth:`build` once."""
@@ -180,33 +186,93 @@ class WikiDigestPipeline:
             description=space["description"] or ("(无)" if self.language == "zh" else "(none)"),
             corpus=corpus,
         )
-        raw = await self._call_llm(
+        max_tokens = self._budgets["outline"]["max_tokens"]
+        raw, finish_reason = await self._call_llm_with_meta(
             client,
             system_prompt,
             user_prompt,
-            max_tokens=self._budgets["outline"]["max_tokens"],
+            max_tokens=max_tokens,
             stream=stream,
             stage=STAGE_OUTLINING,
             trace_root="wiki-outline",
         )
+        pages = self._parse_outline(raw, space)
+        if pages:
+            return pages
+
+        # One retry. Two failure modes land here:
+        #   * reasoning models that spend the whole output budget on
+        #     ``reasoning_content`` and emit no ``content`` (finish=length),
+        #   * models that answer in prose or with a differently-shaped JSON.
+        # A second call with a larger ceiling and an explicit "JSON only"
+        # reminder recovers both instead of surfacing a generic "no pages".
+        logger.warning(
+            "wiki outline produced no pages (finish_reason=%s, max_tokens=%d); "
+            "retrying once with a larger ceiling. raw=%r",
+            finish_reason or "none",
+            max_tokens,
+            (raw or "")[:600],
+        )
+        retry_tokens = min(max(max_tokens * 2, 8000), 32_000)
+        retry_suffix = self._t(
+            "outline.retry_suffix",
+            '上一次回复没有被解析出 pages。请只输出一个 JSON 对象,'
+            '形如 {"pages": [...]},不要任何解释文字或代码块。',
+        )
+        raw, finish_reason = await self._call_llm_with_meta(
+            client,
+            system_prompt,
+            f"{user_prompt}\n\n{retry_suffix}",
+            max_tokens=retry_tokens,
+            stream=stream,
+            stage=STAGE_OUTLINING,
+            trace_root="wiki-outline-retry",
+        )
+        pages = self._parse_outline(raw, space)
+        if pages:
+            return pages
+
+        if not (raw or "").strip():
+            raise RuntimeError(
+                self._t(
+                    "notices.outline_empty",
+                    "模型没有返回任何大纲内容(可能被输出长度截断或推理预算耗尽)。"
+                    "请增大 capabilities.wiki.outline.max_tokens 后重试。",
+                )
+            )
+        logger.error(
+            "wiki outline retry still produced no pages (finish_reason=%s). raw=%r",
+            finish_reason or "none",
+            (raw or "")[:600],
+        )
+        return []
+
+    def _parse_outline(self, raw: str, space: dict[str, Any]) -> list[dict[str, Any]]:
+        """Parse and normalise the outline payload into page descriptors."""
         data = parse_json_response(raw, logger_instance=logger, fallback={})
-        raw_pages = data.get("pages") if isinstance(data, dict) else None
-        if not isinstance(raw_pages, list):
-            return []
+        raw_pages = self._coerce_page_items(data)
         pages: list[dict[str, Any]] = []
         seen_keys: set[str] = set()
         for item in raw_pages:
             if not isinstance(item, dict):
                 continue
-            title = str(item.get("title") or "").strip()
+            title = str(
+                item.get("title") or item.get("name") or item.get("heading") or ""
+            ).strip()
             if not title:
                 continue
-            key = str(item.get("page_key") or f"page_{len(pages) + 1}").strip()
+            key = str(
+                item.get("page_key") or item.get("key") or f"page_{len(pages) + 1}"
+            ).strip()
             key = "".join(ch if (ch.isalnum() or ch in "_-") else "_" for ch in key)[:48]
             if not key or key in seen_keys:
                 key = f"page_{len(pages) + 1}"
             seen_keys.add(key)
-            kind = str(item.get("page_kind") or "module").strip().lower()
+            kind = (
+                str(item.get("page_kind") or item.get("kind") or "module")
+                .strip()
+                .lower()
+            )
             doc_ids = item.get("source_doc_ids")
             pages.append(
                 {
@@ -237,6 +303,22 @@ class WikiDigestPipeline:
                 },
             )
         return pages
+
+    @staticmethod
+    def _coerce_page_items(data: Any) -> list[Any]:
+        """Pull the page list out of whatever shape the model returned."""
+        if isinstance(data, list):
+            return data
+        if not isinstance(data, dict):
+            return []
+        for key in _PAGE_LIST_KEYS:
+            value = data.get(key)
+            if isinstance(value, list):
+                return value
+        # A single page object with no list wrapper.
+        if data.get("title") or data.get("name") or data.get("page_kind"):
+            return [data]
+        return []
 
     # ------------------------------------------------------------------
     # Step 2: write one page
@@ -291,6 +373,28 @@ class WikiDigestPipeline:
         stage: str,
         trace_root: str,
     ) -> str:
+        text, _ = await self._call_llm_with_meta(
+            client,
+            system_prompt,
+            user_prompt,
+            max_tokens=max_tokens,
+            stream=stream,
+            stage=stage,
+            trace_root=trace_root,
+        )
+        return text
+
+    async def _call_llm_with_meta(
+        self,
+        client: Any,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        max_tokens: int,
+        stream: StreamBus,
+        stage: str,
+        trace_root: str,
+    ) -> tuple[str, str]:
         kwargs = build_completion_kwargs(
             temperature=self._temperature,
             model=self.model,
@@ -313,6 +417,19 @@ class WikiDigestPipeline:
         choice = (response.choices or [None])[0]
         message = getattr(choice, "message", None)
         text = getattr(message, "content", "") if message else ""
+        finish_reason = str(getattr(choice, "finish_reason", "") or "")
+        if not (text or "").strip():
+            # A reasoning model that exhausted its output budget reports
+            # finish_reason=length with empty content. Log it explicitly so the
+            # generic "no pages" path is distinguishable from a real query
+            # failure.
+            logger.warning(
+                "wiki LLM call %s returned empty content "
+                "(finish_reason=%s, max_tokens=%d)",
+                trace_root,
+                finish_reason or "none",
+                max_tokens,
+            )
         call_id = new_call_id(trace_root)
         meta = build_trace_metadata(
             call_id=call_id,
@@ -329,7 +446,7 @@ class WikiDigestPipeline:
             stage=stage,
             metadata=merge_trace_metadata(meta, {"trace_kind": "info"}),
         )
-        return text or ""
+        return text or "", finish_reason
 
     # ------------------------------------------------------------------
     async def _emit_page(

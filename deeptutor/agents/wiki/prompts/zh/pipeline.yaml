@@ -37,6 +37,9 @@ outline:
     {corpus}
 
     规划页面大纲。
+  retry_suffix: |-
+    上一次回复没有被解析出 pages。请只输出**一个** JSON 对象,形如 {"pages": [...]},
+    不要输出任何解释文字、思考过程或代码块。第一页仍是 page_kind 为 overview 的页面。
 
 # ---------------------------------------------------------------------------
 # 步骤 2:撰写单页
@@ -68,3 +71,4 @@ page:
 
 notices:
   outline_unusable: "Wiki 页面大纲规划失败,没有产出任何页面。请检查文档内容后重试。"
+  outline_empty: "模型没有返回任何大纲内容(可能被输出长度截断或推理预算耗尽)。请增大 capabilities.wiki.outline.max_tokens 后重试。"

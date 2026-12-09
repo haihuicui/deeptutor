@@ -37,6 +37,10 @@ outline:
     {corpus}
 
     Plan the page outline.
+  retry_suffix: |-
+    Your previous reply did not yield a parseable "pages" list. Output **exactly one**
+    JSON object of the form {"pages": [...]} — no explanation, no reasoning, no code
+    fence. The first page is still the page_kind: "overview" page.
 
 # ---------------------------------------------------------------------------
 # Step 2: write one page
@@ -68,3 +72,4 @@ page:
 
 notices:
   outline_unusable: "Wiki outline planning failed and produced no pages. Check the documents and retry."
+  outline_empty: "The model returned no outline content (the output was likely truncated or the reasoning budget was exhausted). Raise capabilities.wiki.outline.max_tokens and retry."
