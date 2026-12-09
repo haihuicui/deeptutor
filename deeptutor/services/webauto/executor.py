@@ -59,6 +59,20 @@ _ARTIFACT_SUFFIXES = {
 }
 SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,160}$")
 
+# A script that types credentials itself is testing the login flow. Those
+# runs must start logged out, so the environment's injected storageState is
+# withheld for them (see ``_run_item``).
+_LOGIN_FLOW_RE = re.compile(
+    # Any test-scoped credential read (E2E_USERNAME, E2E_INVALID_PASSWORD, …)
+    # or a password field locator — both mean the script exercises a login.
+    r"E2E_[A-Za-z0-9_]*(?:USER|PASS|LOGIN|ACCOUNT)"
+    r"|(?:getByTestId|get_by_test_id|getByLabel|get_by_label)\(\s*['\"](?:password|passwd|pwd)['\"]"
+)
+
+
+def _is_login_flow(content: str) -> bool:
+    return bool(_LOGIN_FLOW_RE.search(content or ""))
+
 _TS_CONFIG = """// Generated per attempt by DeepTutor — do not edit.
 import { defineConfig } from '@playwright/test';
 
@@ -404,12 +418,25 @@ class ExecutionEngine:
             history: list[str] = []
             result: dict[str, Any] = {}
             artifacts: list[dict[str, Any]] = []
+            # Login-flow scripts must start from a logged-out browser: the
+            # environment's injected storageState would otherwise land the
+            # script on the post-login page and every login-form assertion
+            # would fail. Credential reads (E2E_USERNAME/PASSWORD) are the
+            # reliable signal that the flow under test *is* the login.
+            item_env = run_env
+            if "__STATE__" in run_env and _is_login_flow(str(script.get("content") or "")):
+                item_env = {k: v for k, v in run_env.items() if k != "__STATE__"}
+                logger.info(
+                    "[webauto exec %s] login-flow script %s: skipping injected login state",
+                    run_id,
+                    item["script_id"],
+                )
             try:
                 for attempt in range(1, retries + 2):
                     if cancel.is_set():
                         break
                     result = await self._attempt(
-                        webauto_root, sandbox, run_id, item, script, run_env, secrets, attempt, cancel
+                        webauto_root, sandbox, run_id, item, script, item_env, secrets, attempt, cancel
                     )
                     history.append(result["status"])
                     artifacts.extend(result.pop("artifacts", []))

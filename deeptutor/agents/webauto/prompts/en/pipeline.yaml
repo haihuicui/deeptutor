@@ -166,6 +166,7 @@ script:
     - Reproduce the explored flow faithfully; assertions must check what the exploration actually observed (URLs, messages, visible elements).
     - Environment: the run injects the base URL (currently {target_url}) at execution time — the same script must run unchanged against test / staging / production. **Never hardcode the host**; navigate with paths relative to the base URL.
     - Login state is injected too: when the environment has a test account, the browser context **starts already logged in** (shared storageState). Do not script the login form unless the flow under test *is* the login itself.
+    - **When the flow under test is the login**: read credentials from `E2E_USERNAME` / `E2E_PASSWORD`. The runner detects those reads and **starts the browser logged out** for that script, so the login form can be asserted, filled and submitted directly.
     - Never hardcode credentials, tokens, or personal data. When a flow must type credentials (e.g. testing the login form), read them from the environment variables `E2E_USERNAME` / `E2E_PASSWORD` (plus any `E2E_*` environment variable listed in ``notes``).
 
   guide_typescript: |-
