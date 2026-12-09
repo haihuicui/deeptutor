@@ -154,6 +154,9 @@ class _RunHandle:
     run_id: str
     cancel: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task[Any] | None = None
+    # Extra env vars (e.g. ``BASE_URL`` for generation-time self-tests that
+    # run without a stored environment). Environment values win on conflict.
+    extra_env: dict[str, str] = field(default_factory=dict)
 
 
 def artifacts_root(webauto_root: Path) -> Path:
@@ -215,6 +218,7 @@ class ExecutionEngine:
         triggered_by: str = "",
         retries: int = 0,
         notify: dict[str, Any] | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> str:
         if not scripts:
             raise ValueError("no scripts to run")
@@ -235,7 +239,7 @@ class ExecutionEngine:
             triggered_by=triggered_by,
             retries=retries,
         )
-        handle = _RunHandle(run_id)
+        handle = _RunHandle(run_id, extra_env=dict(extra_env or {}))
         self._handles[run_id] = handle
         handle.task = asyncio.create_task(
             self._execute(handle, store, Path(webauto_root), notify=notify or {}),
@@ -282,6 +286,9 @@ class ExecutionEngine:
                 run_env, secrets = await self._prepare_env(
                     store, webauto_root, sandbox, env, run.get("credential_id"), run_id
                 )
+                # Caller-supplied vars (self-test base URL) fill gaps only —
+                # a stored environment's values always win.
+                run_env = {**handle.extra_env, **run_env}
             for item in web_items:
                 if handle.cancel.is_set():
                     store.update_exec_item(item["id"], status="cancelled", finished_at=time.time())

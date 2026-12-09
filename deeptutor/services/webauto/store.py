@@ -37,7 +37,7 @@ from deeptutor.services.webauto.store_assets import AssetStoreMixin, migrate_v3
 
 logger = logging.getLogger(__name__)
 
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS webauto_runs (
@@ -108,7 +108,22 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if version < 4:
         # v4: API automation (api_* tables, exec item case_type, mixed suites).
         migrate_v4(conn, _table_columns)
-    # Future migrations: ``if version < 5: ...`` (additive only).
+    if version < 5:
+        # v5: generation-time self-test verdict (delivered only when passed).
+        script_cols = _table_columns(conn, "web_scripts")
+        if "self_test_status" not in script_cols:
+            conn.execute(
+                "ALTER TABLE web_scripts ADD COLUMN self_test_status TEXT NOT NULL DEFAULT ''"
+            )
+        if "self_tested_at" not in script_cols:
+            conn.execute(
+                "ALTER TABLE web_scripts ADD COLUMN self_tested_at REAL NOT NULL DEFAULT 0"
+            )
+        if "self_test_note" not in script_cols:
+            conn.execute(
+                "ALTER TABLE web_scripts ADD COLUMN self_test_note TEXT NOT NULL DEFAULT ''"
+            )
+    # Future migrations: ``if version < 6: ...`` (additive only).
     conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
     conn.commit()
 
@@ -252,8 +267,8 @@ class WebAutoStore(AssetStoreMixin, ApiStoreMixin):
                 "INSERT INTO web_scripts ("
                 "  title, module, target_url, language, content, notes, status,"
                 "  run_id, point_ids_json, case_ids_json, source_ref, app_id, env_id, tags_json,"
-                "  version, created_at, updated_at"
-                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+                "  self_test_status, self_tested_at, version, created_at, updated_at"
+                ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
                 (
                     str(fields.get("title") or ""),
                     str(fields.get("module") or ""),
@@ -269,6 +284,8 @@ class WebAutoStore(AssetStoreMixin, ApiStoreMixin):
                     fields.get("app_id"),
                     fields.get("env_id"),
                     json.dumps(tags, ensure_ascii=False),
+                    str(fields.get("self_test_status") or ""),
+                    float(fields.get("self_tested_at") or 0.0),
                     now,
                     now,
                 ),
@@ -386,6 +403,10 @@ class WebAutoStore(AssetStoreMixin, ApiStoreMixin):
             params.append(str(fields["content"]))
             sets.append("status = 'draft'")
             sets.append("last_run_json = '{}'")
+            # A hand-edited script is no longer the artifact that self-tested.
+            sets.append("self_test_status = ''")
+            sets.append("self_test_note = ''")
+            sets.append("self_tested_at = 0")
         if not sets:
             return False
         sets.append("updated_at = ?")
@@ -404,6 +425,26 @@ class WebAutoStore(AssetStoreMixin, ApiStoreMixin):
                 source=version_source,
                 author=author,
             )
+        return cursor.rowcount > 0
+
+    def mark_self_test(
+        self, script_id: int, *, status: str, note: str = "", at: float | None = None
+    ) -> bool:
+        """Record the generation-time self-test verdict.
+
+        ``status`` is ``passed`` / ``failed`` / ``skipped``; ``note`` carries
+        the reason (failure summary, "no environment", …). Never touches
+        archived scripts.
+        """
+        now = float(at if at is not None else time.time())
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE web_scripts SET self_test_status = ?, self_test_note = ?,"
+                " self_tested_at = ?, updated_at = ?"
+                " WHERE id = ? AND status != 'archived'",
+                (str(status), str(note or "")[:1000], now, now, int(script_id)),
+            )
+            self._conn.commit()
         return cursor.rowcount > 0
 
     def delete_scripts(self, ids: list[int]) -> int:
@@ -511,6 +552,11 @@ class WebAutoStore(AssetStoreMixin, ApiStoreMixin):
             if str(row["source_ref"] or "").startswith("[")
             else row["source_ref"],
             "last_run": _load("last_run_json", {}),
+            "self_test_status": row["self_test_status"]
+            if "self_test_status" in row.keys()
+            else "",
+            "self_test_note": row["self_test_note"] if "self_test_note" in row.keys() else "",
+            "self_tested_at": row["self_tested_at"] if "self_tested_at" in row.keys() else 0.0,
             "stale": bool(row["stale"]),
             "app_id": row["app_id"] if "app_id" in row.keys() else None,
             "env_id": row["env_id"] if "env_id" in row.keys() else None,

@@ -457,16 +457,24 @@ def _page_from_sync(payload: dict[str, Any], *, fallback_url: str) -> PageObserv
     root = _VOM_ROOT_RE.search(text)
     if root:
         title = root.group(1)
+    def _js_str(value: str) -> str:
+        """Quote a value for a single-quoted JS string in a generated script."""
+        cleaned = str(value).replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ")
+        return f"'{cleaned.strip()}'"
+
     elements: list[ElementInfo] = []
     for match in _VOM_REF_RE.finditer(text):
         ref, role, name, href = match.group(1), match.group(2), match.group(3), match.group(4)
+        # ``@eN`` stays first: the explore loop clicks with it. Everything
+        # after it is a *script* candidate — the briefing filters ``@`` refs
+        # out, so what the generator sees is always executable Playwright.
         candidates = [f"@e{ref}"]
         if role and name:
-            candidates.append(f"role={role}[name={json.dumps(name, ensure_ascii=False)}]")
+            candidates.append(f"getByRole({_js_str(role)}, {{ name: {_js_str(name)} }})")
         if href:
             href = href.strip()
             if href and not href.startswith("#"):
-                candidates.append(f"a[href*={json.dumps(href, ensure_ascii=False)}]")
+                candidates.append(f"locator('a[href*={href}]')")
         elements.append(
             ElementInfo(
                 tag="",

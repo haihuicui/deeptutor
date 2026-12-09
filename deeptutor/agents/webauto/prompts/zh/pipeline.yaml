@@ -13,6 +13,7 @@ labels:
   tool_call: "工具调用"
   retrieve: "检索"
   repair: "修复脚本格式"
+  evidence_fix: "定位器证据校正"
 
 # ---------------------------------------------------------------------------
 # 阶段 1:探索(基于 browser_* 工具的 agentic loop)
@@ -161,7 +162,7 @@ script:
 
     # 落地规则(必须遵守)
 
-    - **只使用探索记录中给出的定位器候选**,优先顺序 ``data-testid`` > ``role=name`` > text > css。记录里缺你需要的定位器时,在 ``notes`` 中说明并选用最接近的候选。
+    - **只使用探索记录中给出的定位器候选**。候选已经是**可直接拼接在 ``page.`` 之后的 Playwright 调用**(例如 ``getByTestId('username')``、``getByRole('button', { name: 'Login' })``),按出现顺序优先选择。记录里缺你需要的定位器时,**不要编造**:在 ``notes`` 中说明,并在脚本中用 ``test.skip()`` 跳过该步骤或改用同元素的其他候选。
     - 忠实复现探索过的流程;断言必须检查探索中实际观察到的内容(URL、提示文案、可见元素)。
     - 环境:执行时由运行器注入 base URL(当前为 {target_url}),同一脚本必须不加修改地在测试 / 预发 / 生产环境运行。**绝不写死域名**,一律使用相对于 base URL 的路径导航。
     - 登录态同样由运行器注入:环境配置了测试账号时,浏览器上下文**启动即已登录**(共享 storageState)。除非被测流程本身就是登录,否则不要在脚本里走登录表单。
@@ -205,6 +206,31 @@ script:
 
     # 本轮已生成的其他脚本(不要重复覆盖)
     {previous_scripts}
+
+  evidence_fix_system: |-
+    你是 Web 自动化脚本生成流程中的**定位器证据校正**步骤。上一步生成的脚本使用了探索记录中**不存在**的定位器,必须替换为真实观测到的候选。
+
+    # 规则
+    - 只替换定位器,不改变业务流程、断言与测试数据。
+    - 只能使用下方"可用定位器证据"中列出的候选;证据里没有对应元素时,从候选标签推断最接近的一个,并在 ``notes`` 中写明。
+    - 若某步骤确实无法定位,用 ``test.skip('element not observed during exploration')`` 标记该步骤,不得编造选择器。
+    - 回复格式:恰好一行 ``FINISH``,随后一个 ```json 代码块,内容为完整修正后的载荷(title、module、content、notes),不要在 JSON 外输出任何文字。
+
+  evidence_fix_user_template: |-
+    # 脚本
+    - 标题:{title}
+    - 语言:{language}
+
+    # 当前脚本内容
+    ```
+    {content}
+    ```
+
+    # 未验证的定位器(探索记录中没有证据)
+    {unverified}
+
+    # 可用定位器证据(仅限使用这些)
+    {evidence}
 
 # ---------------------------------------------------------------------------
 # 失败自愈(一次 FINISH step:修复校验失败的脚本)
@@ -272,6 +298,9 @@ notices:
   empty_tool_result: "(空结果)"
   repair_attempted: "脚本载荷未通过校验,正在尝试一次格式修复。"
   repair_failed: "格式修复未能解决全部问题,脚本已按尽力修复后的字段保留。"
+  evidence_rewrite_attempted: "脚本使用了探索记录中不存在的定位器,正在按观测证据校正。"
+  evidence_rewrite_failed: "仍有定位器缺乏探索证据,该脚本将不进入交付。"
+  headless_reobserved: "已用无头浏览器回采 {count} 个页面,补全 data-testid 等定位器证据。"
   plan_unusable: "规划阶段未产出可用的脚本蓝图。"
   explore_empty: "探索未产出可用的页面记录。"
   backend_failed: "浏览器后端执行失败,请查看错误卡片中的环境指引。"

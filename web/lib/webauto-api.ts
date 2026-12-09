@@ -335,7 +335,13 @@ export async function retryWebautoTask(
 // WS: explore + generate
 // ---------------------------------------------------------------------------
 
-export type WebautoStage = "exploring" | "planning" | "generating" | "setup" | "";
+export type WebautoStage =
+  | "exploring"
+  | "planning"
+  | "generating"
+  | "self_testing"
+  | "setup"
+  | "";
 
 export interface WebautoEvent {
   type: string;
@@ -356,6 +362,15 @@ export interface WebautoEvent {
   summary_text?: string;
   scripts?: WebScript[];
   count?: number;
+  /** Scripts that failed / skipped the generation-time self-test (not delivered). */
+  rejected?: Array<{
+    id: number;
+    title: string;
+    language: string;
+    self_test_status: "passed" | "failed" | "skipped" | "";
+    self_test_note: string;
+  }>;
+  self_test?: { passed: number; rejected: number };
   exploration_run_id?: string;
   ok?: boolean;
   environment?: WebautoEnvironment["validation"];

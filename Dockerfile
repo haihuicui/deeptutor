@@ -403,8 +403,16 @@ if [ -n "${DEEPTUTOR_APT_PACKAGES:-}" ]; then
     done
     if [ -z "$apt_missing" ]; then
         echo "   ✅ System packages already present"
-    elif ! (apt-get update -qq && apt-get install -y --no-install-recommends $apt_missing); then
-        echo "   ⚠️ apt-get failed; these packages stay unavailable:$apt_missing"
+    else
+        apt-get update -qq || true
+        # Install one by one: package names differ across Debian releases
+        # (e.g. libatk1.0-0 vs libatk1.0-0t64), and one unknown name must not
+        # block every other package in the list.
+        for pkg in $apt_missing; do
+            if ! apt-get install -y --no-install-recommends "$pkg" >/dev/null 2>&1; then
+                echo "   ⚠️ could not install $pkg (name may not exist on this distro)"
+            fi
+        done
     fi
 fi
 

@@ -227,32 +227,75 @@ class ExplorationRecord:
     # ------------------------------------------------------------------
     # Prompt rendering (also used by the web_exploration generation source)
     # ------------------------------------------------------------------
-    def render_briefing(self, *, max_chars: int = 24_000, max_elements: int = 25) -> str:
-        """Compress the record into a prompt-ready briefing block."""
-        lines: list[str] = [f"Target: {self.target_url} (backend: {self.backend})"]
-        for index, page in enumerate(self.pages, 1):
-            lines.append(f"\n### Page {index}: {page.title or '(untitled)'} — {page.url}")
-            for element in page.elements[:max_elements]:
-                label = element.name or element.text
-                candidates = ", ".join(element.selector_candidates[:3])
-                lines.append(
-                    f"- <{element.tag or element.role or '?'}> {label} | selectors: {candidates}"
-                )
+    def render_briefing(self, *, max_chars: int = 24_000, max_elements: int = 60) -> str:
+        """Compress the record into a prompt-ready briefing block.
+
+        Selector candidates are the *script* surface: exploration-only refs
+        (``@e12``) are stripped — a script can never use them. Element lists
+        are capped but the cap is announced, so the model knows the list is
+        not exhaustive and must not invent selectors for what it cannot see.
+        Flows are always rendered in full: they are the evidence trail.
+        """
+        flow_lines: list[str] = []
         for flow in self.flows:
-            lines.append(f"\n### Flow: {flow.name} ({flow.start_url} → {flow.end_url})")
+            flow_lines.append(f"\n### Flow: {flow.name} ({flow.start_url} → {flow.end_url})")
             for i, step in enumerate(flow.steps, 1):
                 step_line = f"{i}. {step.action}"
-                if step.selector:
-                    step_line += f" {step.selector}"
+                selector = str(step.selector or "").strip()
+                # ``@eN`` is only valid inside the exploration session.
+                if selector and not selector.startswith("@"):
+                    step_line += f" {selector}"
+                elif selector:
+                    step_line += " (selector: use the element list above)"
                 if step.value:
                     step_line += f" = {step.value}"
                 if step.url_after:
                     step_line += f" → {step.url_after}"
-                lines.append(step_line)
-        if self.notes:
-            lines.append(f"\n### Notes\n{self.notes}")
-        text = "\n".join(lines)
-        return text[:max_chars]
+                flow_lines.append(step_line)
+
+        page_lines: list[str] = []
+        for index, page in enumerate(self.pages, 1):
+            page_lines.append(f"\n### Page {index}: {page.title or '(untitled)'} — {page.url}")
+            shown = page.elements[:max_elements]
+            for element in shown:
+                label = element.name or element.text
+                candidates = [
+                    c for c in element.selector_candidates if not str(c).startswith("@")
+                ][:4]
+                page_lines.append(
+                    f"- <{element.tag or element.role or '?'}> {label} | selectors: "
+                    + (", ".join(candidates) if candidates else "(none — do not invent one)")
+                )
+            hidden = len(page.elements) - len(shown)
+            if hidden > 0:
+                page_lines.append(
+                    f"- (+{hidden} more elements on this page were not captured in the briefing)"
+                )
+
+        header = [f"Target: {self.target_url} (backend: {self.backend})"]
+        notes = [f"\n### Notes\n{self.notes}"] if self.notes else []
+        flows_text = "\n".join(flow_lines)
+
+        # Budget pages first; flows + notes always survive the cut.
+        reserved = len("\n".join(header + notes + [flows_text]))
+        page_budget = max(0, max_chars - reserved)
+        pages_text = "\n".join(page_lines)
+        if len(pages_text) > page_budget:
+            pages_text = pages_text[:page_budget]
+            cut = pages_text.rfind("\n")
+            if cut > 0:
+                pages_text = pages_text[:cut]
+            pages_text += "\n- (page element list truncated for length)"
+
+        parts = (
+            header
+            + ([pages_text] if pages_text else [])
+            + ([flows_text] if flows_text else [])
+            + notes
+        )
+        # Never re-truncate here: the flows block is the evidence trail and
+        # must reach the model intact even when it exceeds max_chars.
+        return "\n".join(parts)
 
 
 # ---------------------------------------------------------------------------

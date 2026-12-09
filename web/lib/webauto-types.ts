@@ -92,6 +92,11 @@ export interface WebScript {
   case_ids: number[];
   source_ref: unknown;
   last_run: { status?: ScriptRunStatus; duration_s?: number; at?: number };
+  /** Generation-time self-test verdict (delivery gate). */
+  self_test_status?: "passed" | "failed" | "skipped" | "";
+  /** Why self-test was skipped / failed (empty when passed). */
+  self_test_note?: string;
+  self_tested_at?: number;
   stale: boolean;
   /** Asset model (v3): owning app / default environment / free-form tags. */
   app_id: number | null;

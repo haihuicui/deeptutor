@@ -136,7 +136,7 @@ class TestMigration:
         db = tmp_path / "fresh.db"
         store = WebAutoStore(db)
         version = store._conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == 4
+        assert version == 5
         tables = {
             row[0]
             for row in store._conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -148,7 +148,7 @@ class TestMigration:
         db = tmp_path / "reopen.db"
         WebAutoStore(db)._conn.close()
         store = WebAutoStore(db)  # migration runs again — must not fail
-        assert store._conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert store._conn.execute("PRAGMA user_version").fetchone()[0] == 5
         store._conn.close()
 
 
@@ -157,7 +157,7 @@ class TestReportMigration:
         db = tmp_path / "v2.db"
         store = WebAutoStore(db)
         version = store._conn.execute("PRAGMA user_version").fetchone()[0]
-        assert version == 4
+        assert version == 5
         script_id = store.insert_script(
             {"title": "t", "target_url": "https://x", "language": "typescript", "content": "x"}
         )
@@ -195,7 +195,7 @@ class TestReportMigration:
         conn.close()
 
         store = WebAutoStore(db)
-        assert store._conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert store._conn.execute("PRAGMA user_version").fetchone()[0] == 5
         runs = store.list_script_runs(1)
         assert runs[0]["log_tail"] == "legacy"
         assert runs[0]["report"] == {}  # legacy row reads back with empty report

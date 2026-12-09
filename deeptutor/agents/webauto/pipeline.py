@@ -551,6 +551,10 @@ class WebAutoPipeline:
         language = normalize_script_language(script_language)
         points = list(points or [])
         record = ExplorationRecord.from_dict(exploration or {})
+        # Real-browser observations only carry ``@eN`` refs; re-capture the
+        # same URLs headlessly so the generator gets data-testid / label /
+        # placeholder evidence instead of guessing.
+        record = await self._reobserve_with_headless(record, stream)
         exploration_briefing = (
             record.render_briefing()
             if (record.pages or record.flows)
@@ -582,6 +586,7 @@ class WebAutoPipeline:
                         blueprint=blueprint,
                         target_url=target_url,
                         exploration_briefing=exploration_briefing,
+                        record=record,
                         points=points,
                         previous_scripts=scripts,
                         script_number=index + 1,
@@ -649,6 +654,84 @@ class WebAutoPipeline:
         result["backend"] = explore_result.get("backend")
         result["summary_text"] = explore_result.get("summary_text")
         return result
+
+    async def _reobserve_with_headless(
+        self, record: ExplorationRecord, stream: StreamBus
+    ) -> ExplorationRecord:
+        """Swap ``@eN``-only page observations for fresh headless ones.
+
+        Only runs when the record came from the real-browser backend (its
+        candidates lead with ``@e``) and Playwright is importable. Pages whose
+        URL redirects (e.g. an expired login) keep their original observation;
+        a failed re-observation is logged, never fatal.
+        """
+        if not record.pages:
+            return record
+        uses_refs = any(
+            str(candidate).startswith("@")
+            for page in record.pages
+            for element in page.elements
+            for candidate in element.selector_candidates
+        )
+        if not uses_refs:
+            return record
+        try:
+            from deeptutor.services.webauto.backends import playwright_available
+
+            if not playwright_available():
+                return record
+            from deeptutor.services.webauto.backends.playwright import PlaywrightBackend
+        except Exception:
+            return record
+
+        backend = PlaywrightBackend()
+        if self.storage_state:
+            backend.storage_state = self.storage_state
+        session = None
+        replaced = 0
+        try:
+            for page in record.pages[:20]:
+                url = str(page.url or "")
+                if not url.startswith(("http://", "https://")):
+                    continue
+                try:
+                    if session is None:
+                        session = await backend.open(url)
+                    else:
+                        await backend.navigate(session, url)
+                    fresh = await backend.observe(session)
+                except Exception as exc:
+                    logger.debug("headless re-observe failed for %s: %s", url, exc)
+                    continue
+                # A redirect means the page is not reachable without the
+                # user's session — keep the original observation instead.
+                if str(fresh.url or "").rstrip("/") != url.rstrip("/"):
+                    continue
+                if not fresh.elements:
+                    continue
+                fresh.screenshot = page.screenshot
+                fresh.captured_at = page.captured_at or fresh.captured_at
+                page.elements = fresh.elements
+                page.title = fresh.title or page.title
+                replaced += 1
+        finally:
+            if session is not None:
+                try:
+                    await backend.close(session)
+                except Exception:
+                    pass
+            try:
+                await backend.shutdown()
+            except Exception:
+                pass
+        if replaced:
+            await stream.progress(
+                self._t("notices.headless_reobserved", count=replaced),
+                source=SOURCE,
+                stage=STAGE_GENERATING,
+                metadata={"trace_kind": "info"},
+            )
+        return record
 
     # ------------------------------------------------------------------
     # Phase 2: Plan
@@ -760,6 +843,7 @@ class WebAutoPipeline:
         blueprint: ScriptBlueprint,
         target_url: str,
         exploration_briefing: str,
+        record: ExplorationRecord,
         points: list[dict[str, Any]],
         previous_scripts: list[GeneratedScript],
         script_number: int,
@@ -848,6 +932,38 @@ class WebAutoPipeline:
                     stage=STAGE_GENERATING,
                     metadata={"trace_kind": "warning"},
                 )
+
+        # Generation-side locator gate: every selector must be backed by an
+        # element the explorer observed. One bounded rewrite with the evidence
+        # digest follows; anything still unverified is reported, never hidden.
+        unverified = verify_script_locators(str(normalized.get("content") or ""), record)
+        if unverified and record.pages:
+            await stream.progress(
+                self._t("notices.evidence_rewrite_attempted"),
+                source=SOURCE,
+                stage=STAGE_GENERATING,
+                metadata={"trace_kind": "warning", "unverified": unverified[:8]},
+            )
+            rewritten = await self._rewrite_with_evidence(
+                blueprint=blueprint,
+                payload=normalized,
+                unverified=unverified,
+                record=record,
+                stream=stream,
+                client=client,
+            )
+            if rewritten:
+                normalized = self._normalize_script_payload(blueprint, rewritten)
+                issues = _collect_script_issues(normalized)
+            unverified = verify_script_locators(str(normalized.get("content") or ""), record)
+        if unverified:
+            issues = [*issues, *[f"unverified_locator:{item}" for item in unverified[:10]]]
+            await stream.progress(
+                self._t("notices.evidence_rewrite_failed"),
+                source=SOURCE,
+                stage=STAGE_GENERATING,
+                metadata={"trace_kind": "warning", "unverified": unverified[:8]},
+            )
         return self._payload_to_script(blueprint, normalized, issues=issues, target_url=target_url)
 
     async def _repair_script_payload(
@@ -885,6 +1001,52 @@ class WebAutoPipeline:
             iter_meta=iter_meta,
             max_tokens=self._budgets["repair"]["max_tokens"],
         )
+        return _parse_script_payload(step.text)
+
+    async def _rewrite_with_evidence(
+        self,
+        *,
+        blueprint: ScriptBlueprint,
+        payload: dict[str, Any],
+        unverified: list[str],
+        record: ExplorationRecord,
+        stream: StreamBus,
+        client: Any,
+    ) -> dict[str, Any] | None:
+        """One bounded rewrite that replaces unobserved locators with the
+        explorer's evidence. Part of generation — not the post-failure repair
+        path — so delivery never depends on an LLM "healing" a broken run."""
+        system_prompt = append_language_directive(self._t("script.evidence_fix_system"), self.language)
+        user_prompt = self._t(
+            "script.evidence_fix_user_template",
+            title=blueprint.title,
+            language=blueprint.language,
+            content=str(payload.get("content") or "")[:16_000],
+            unverified=json.dumps(unverified[:20], ensure_ascii=False),
+            evidence=_locator_evidence_digest(record),
+        )
+        messages = self._build_system_user_messages(system_prompt, user_prompt)
+        iter_meta = self._build_simple_trace_meta(
+            call_id_root=f"webauto-evidence-{blueprint.script_key}",
+            label=self._t("labels.evidence_fix", default="Evidence-based locator rewrite"),
+            stage=STAGE_GENERATING,
+            trace_group=TRACE_GROUP_SCRIPTS,
+            script_key=blueprint.script_key,
+        )
+        try:
+            step = await self._run_labeled_step(
+                client=client,
+                messages=messages,
+                tool_schemas=None,
+                protocol=_PROTOCOL_REPAIR,
+                stream=stream,
+                stage=STAGE_GENERATING,
+                iter_meta=iter_meta,
+                max_tokens=self._budgets["script_finish"]["max_tokens"],
+            )
+        except Exception:
+            logger.exception("evidence rewrite failed for %s", blueprint.script_key)
+            return None
         return _parse_script_payload(step.text)
 
     # ------------------------------------------------------------------
@@ -1369,9 +1531,135 @@ def _collect_script_issues(payload: dict[str, Any]) -> list[str]:
 
 
 _HARDCODED_GOTO_RE = re.compile(r"""\.goto\(\s*['"`]https?://""")
+
 _LEADING_SLASH_GOTO_RE = re.compile(r"""\.goto\(\s*['"`]/(?!/)""")
 # ``password = "secret"`` / ``PASSWORD: 'secret'``-style literals.
 _HARDCODED_SECRET_RE = re.compile(r"""(?i)\b(?:password|passwd|pwd)\w*\s*[:=]\s*['"`][^'"`\s]{3,}['"`]""")
+
+
+# ---------------------------------------------------------------------------
+# Locator evidence (generation-side ground truth)
+# ---------------------------------------------------------------------------
+# Every locator the script uses must be backed by an element the explorer
+# actually observed. This is a deterministic comparison — not an LLM repair —
+# so a hallucinated selector can never be "fixed" into a passing script by the
+# repair path; it simply never reaches the delivery gate.
+
+
+def _norm(value: str) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip().lower()
+
+
+# (kind, group indexes) — one pattern per Playwright locator API, TS + Python.
+_LOCATOR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("testid", re.compile(r"""get_?[bB]y_?[tT]est_?[iI]d\(\s*['"]([^'"]+)['"]""")),
+    ("label", re.compile(r"""get_?[bB]y_?[lL]abel\(\s*['"]([^'"]+)['"]""")),
+    ("placeholder", re.compile(r"""get_?[bB]y_?[pP]laceholder\(\s*['"]([^'"]+)['"]""")),
+    (
+        "role",
+        re.compile(
+            r"""get_?[bB]y_?[rR]ole\(\s*['"]([^'"]+)['"]\s*,\s*\{?\s*(?:name\s*[:=]\s*)['"]([^'"]+)['"]"""
+        ),
+    ),
+    ("text", re.compile(r"""get_?[bB]y_?[tT]ext\(\s*['"]([^'"]+)['"]""")),
+    ("css", re.compile(r"""\.locator\(\s*['"]([^'"]+)['"]""")),
+)
+
+_TESTID_IN_CSS_RE = re.compile(r"""\[data-testid\s*=\s*['"]?([^'"\]]+)""")
+_ID_IN_CSS_RE = re.compile(r"""#([A-Za-z0-9_-]+)""")
+
+
+def _record_locator_index(record: ExplorationRecord) -> dict[str, set[Any]]:
+    """Build the evidence index from what the explorer actually observed."""
+    index: dict[str, set[Any]] = {
+        "testid": set(),
+        "label": set(),
+        "placeholder": set(),
+        "role": set(),
+        "text": set(),
+        "css": set(),
+        "id": set(),
+    }
+    for page in record.pages:
+        for element in page.elements:
+            if element.role and element.name:
+                index["role"].add((_norm(element.role), _norm(element.name)))
+            if element.text:
+                index["text"].add(_norm(element.text)[:80])
+            if element.name:
+                index["text"].add(_norm(element.name)[:80])
+            for candidate in element.selector_candidates:
+                raw = str(candidate or "")
+                if not raw or raw.startswith("@"):
+                    continue
+                matched = False
+                for kind, pattern in _LOCATOR_PATTERNS:
+                    for hit in pattern.finditer(raw):
+                        matched = True
+                        if kind == "role":
+                            index["role"].add((_norm(hit.group(1)), _norm(hit.group(2))))
+                        else:
+                            index[kind].add(_norm(hit.group(1)))
+                if not matched:
+                    # Legacy CSS candidate strings (pre-Playwright form).
+                    index["css"].add(_norm(raw))
+                for testid in _TESTID_IN_CSS_RE.findall(raw):
+                    index["testid"].add(_norm(testid))
+                for element_id in _ID_IN_CSS_RE.findall(raw):
+                    index["id"].add(_norm(element_id))
+    return index
+
+
+def verify_script_locators(content: str, record: ExplorationRecord) -> list[str]:
+    """Return the script locators with no evidence in the exploration record."""
+    if not record.pages:
+        return []
+    index = _record_locator_index(record)
+    unverified: list[str] = []
+    seen: set[str] = set()
+    for kind, pattern in _LOCATOR_PATTERNS:
+        for match in pattern.finditer(content or ""):
+            if kind == "role":
+                key: Any = (_norm(match.group(1)), _norm(match.group(2)))
+                label = f"getByRole('{match.group(1)}', {{ name: '{match.group(2)}' }})"
+            else:
+                key = _norm(match.group(1))
+                label = f"{kind}:{match.group(1)}"
+            if kind == "css":
+                if key in index["css"]:
+                    continue
+                # Structural CSS is acceptable only when it pins an observed
+                # id / testid; a bare positional path is a guess.
+                if any(f"#{i}" in key for i in index["id"]) or any(
+                    f"data-testid" in key and t in key for t in index["testid"]
+                ):
+                    continue
+            elif key in index[kind]:
+                continue
+            else:
+                # Text locators may target a visible label we captured as a
+                # role name instead of raw text.
+                if kind == "text" and any(key in t or t in key for t in index["text"]):
+                    continue
+            if label not in seen:
+                seen.add(label)
+                unverified.append(label)
+    return unverified
+
+
+def _locator_evidence_digest(record: ExplorationRecord, limit: int = 120) -> str:
+    """Compact, deduplicated list of observed locators for the rewrite pass."""
+    index = _record_locator_index(record)
+    lines: list[str] = []
+    for kind in ("testid", "label", "placeholder", "role", "text"):
+        for value in sorted(index[kind])[: limit // 5]:
+            if kind == "role":
+                lines.append(f"getByRole('{value[0]}', {{ name: '{value[1]}' }})")
+            else:
+                lines.append(f"{kind}:{value}")
+    for value in sorted(index["id"])[: limit // 5]:
+        lines.append(f"id:{value}")
+    return "\n".join(lines[:limit])
 
 
 def _browser_tool_list_text() -> str:

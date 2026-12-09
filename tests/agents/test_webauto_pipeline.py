@@ -19,6 +19,7 @@ from deeptutor.agents.webauto.pipeline import (
     WebAutoPipeline,
     _collect_script_issues,
     _parse_script_payload,
+    verify_script_locators,
 )
 
 
@@ -209,6 +210,36 @@ class TestBriefingRendering:
         assert "https://x/login" in briefing
         assert "Sign in" in briefing
         assert "data-testid" in briefing
+
+    def test_render_briefing_strips_exploration_refs_and_marks_truncation(self):
+        record = ExplorationRecord(target_url="https://x", backend="bsk")
+        elements = [
+            ElementInfo(
+                tag="button",
+                role="button",
+                name=f"Action {index}",
+                selector_candidates=["@e1", "getByRole('button', { name: 'Action 1' })"],
+            )
+            for index in range(70)
+        ]
+        record.pages.append(PageObservation(url="https://x/list", title="List", elements=elements))
+        record.flows.append(
+            type(
+                "Flow",
+                (),
+                {
+                    "name": "flow: https://x/list",
+                    "start_url": "https://x/list",
+                    "end_url": "https://x/list",
+                    "steps": [],
+                },
+            )()
+        )
+        briefing = record.render_briefing()
+        assert "@e1" not in briefing
+        assert "getByRole('button'" in briefing
+        assert "not captured in the briefing" in briefing  # truncation is explicit
+        assert "### Flow:" in briefing  # flows are always rendered
 
     def test_roundtrip_dict(self):
         record = ExplorationRecord(target_url="https://x", backend="playwright", notes="n")
@@ -449,3 +480,63 @@ def test_leading_slash_goto_flagged():
     assert flag in _collect_script_issues({"title": "t", "content": base.format('"/orders"')})
     for ok in ("'./'", "'orders'", "'./#/active'"):
         assert flag not in _collect_script_issues({"title": "t", "content": base.format(ok)})
+
+
+class TestLocatorEvidence:
+    """Generation-side gate: every script locator must be observed."""
+
+    def _record(self) -> ExplorationRecord:
+        record = ExplorationRecord(target_url="https://x", backend="playwright")
+        record.pages.append(
+            PageObservation(
+                url="https://x/login",
+                title="Login",
+                elements=[
+                    ElementInfo(
+                        tag="input",
+                        role="textbox",
+                        name="Username",
+                        selector_candidates=[
+                            "getByTestId('username')",
+                            "getByLabel('Username')",
+                            "getByPlaceholder('Username')",
+                            "locator('#user-name')",
+                            "locator('input#user-name')",
+                        ],
+                    ),
+                    ElementInfo(
+                        tag="button",
+                        role="button",
+                        name="Login",
+                        selector_candidates=["getByRole('button', { name: 'Login' })"],
+                    ),
+                ],
+            )
+        )
+        return record
+
+    def test_observable_locators_pass(self):
+        content = """
+        await page.getByTestId('username').fill('u');
+        await page.getByRole('button', { name: 'Login' }).click();
+        await page.locator('#user-name').fill('u');
+        """
+        assert verify_script_locators(content, self._record()) == []
+
+    def test_invented_locators_are_reported(self):
+        content = """
+        await page.getByTestId('email-address').fill('u');
+        await page.getByRole('button', { name: 'Sign in now' }).click();
+        """
+        unverified = verify_script_locators(content, self._record())
+        assert any("email-address" in item for item in unverified)
+        assert any("Sign in now" in item for item in unverified)
+
+    def test_invented_python_locators_are_reported(self):
+        content = """
+        page.get_by_test_id("nope").fill("x")
+        page.get_by_role("link", name="Docs").click()
+        """
+        unverified = verify_script_locators(content, self._record())
+        assert any("nope" in item for item in unverified)
+        assert any("Docs" in item for item in unverified)

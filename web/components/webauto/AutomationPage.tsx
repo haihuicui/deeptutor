@@ -48,6 +48,7 @@ const STAGES: Array<{ key: WebautoStage; labelKey: string; fallback: string }> =
   { key: "exploring", labelKey: "webauto.stage.exploring", fallback: "Exploring pages" },
   { key: "planning", labelKey: "webauto.stage.planning", fallback: "Planning scripts" },
   { key: "generating", labelKey: "webauto.stage.generating", fallback: "Generating scripts" },
+  { key: "self_testing", labelKey: "webauto.stage.selfTesting", fallback: "Self-testing scripts" },
 ];
 
 type RunState = "idle" | "running" | "done" | "error";
@@ -179,6 +180,9 @@ export default function AutomationPage() {
   const [steps, setSteps] = useState<LiveStep[]>([]);
   const [generatedFrom, setGeneratedFrom] = useState("");
   const [generatedCount, setGeneratedCount] = useState(0);
+  const [rejectedScripts, setRejectedScripts] = useState<
+    NonNullable<WebautoEvent["rejected"]>
+  >([]);
 
   const [activeRunId, setActiveRunId] = useState("");
   const [record, setRecord] = useState<ExplorationRecord | null>(null);
@@ -280,6 +284,25 @@ export default function AutomationPage() {
     onGenerated: (event: WebautoEvent) => {
       setGeneratedFrom(event.exploration_run_id || event.run_id || "");
       setGeneratedCount(event.count ?? event.scripts?.length ?? 0);
+      setRejectedScripts(event.rejected ?? []);
+      // The live list was emitted before the self-test ran; show only what
+      // actually cleared the delivery gate.
+      if (event.scripts) {
+        setStreamedScripts(
+          event.scripts.map((script) => ({
+            script_key: `script-${script.id}`,
+            title: script.title,
+            module: script.module,
+            target_url: script.target_url,
+            language: script.language,
+            content: script.content,
+            notes: script.notes,
+            point_ids: script.point_ids,
+            case_ids: script.case_ids,
+            metadata: { self_test_status: script.self_test_status },
+          })),
+        );
+      }
     },
     onComplete: () => {
       setRunState("done");
@@ -304,6 +327,7 @@ export default function AutomationPage() {
     setStreamedScripts([]);
     setGeneratedFrom("");
     setGeneratedCount(0);
+    setRejectedScripts([]);
     setTab("run");
   };
 
@@ -505,7 +529,32 @@ export default function AutomationPage() {
                         </Link>
                       }
                     >
-                      {tt("wa.wb.generated", "{{n}} scripts saved as drafts. Run them once to validate.", "已生成 {{n}} 个脚本（草稿），执行一次即可完成验证。", { n: generatedCount })}
+                      {tt("wa.wb.generated", "{{n}} script(s) passed self-test and were delivered.", "已交付 {{n}} 个通过自测的脚本。", { n: generatedCount })}
+                    </InlineAlert>
+                  )}
+
+                  {runState === "done" && rejectedScripts.length > 0 && (
+                    <InlineAlert tone="warning">
+                      <div>
+                        {tt(
+                          "wa.wb.selfTestRejected",
+                          "{{n}} script(s) did not pass the self-test and were not delivered (kept in the library, flagged).",
+                          "{{n}} 个脚本未通过自测，未交付（保留在脚本库并标红）。",
+                          { n: rejectedScripts.length },
+                        )}
+                      </div>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs">
+                        {rejectedScripts.slice(0, 8).map((item) => (
+                          <li key={item.id}>
+                            <span className="font-medium">{item.title}</span>
+                            {" — "}
+                            {item.self_test_status === "skipped"
+                              ? tt("wa.wb.selfTestSkipped", "Not self-tested", "未自测")
+                              : item.self_test_note ||
+                                tt("wa.wb.selfTestFailed", "Self-test failed", "自测未通过")}
+                          </li>
+                        ))}
+                      </ul>
                     </InlineAlert>
                   )}
 

@@ -13,6 +13,7 @@ labels:
   tool_call: "Tool call"
   retrieve: "Retrieve"
   repair: "Repair script format"
+  evidence_fix: "Evidence-based locator rewrite"
 
 # ---------------------------------------------------------------------------
 # Phase 1: Explore (agentic loop over browser_* tools)
@@ -161,7 +162,7 @@ script:
 
     # Grounding rules (mandatory)
 
-    - Use **only selectors from the exploration record's selector candidates**, preferring ``data-testid`` > ``role=name`` > text > css. If the record lacks a selector you need, say so in ``notes`` and pick the closest candidate.
+    - Use **only selectors from the exploration record's selector candidates**. The candidates are **ready-to-use Playwright calls** (e.g. ``getByTestId('username')``, ``getByRole('button', { name: 'Login' })``) — append them to ``page.`` as-is, in the order given. If the record lacks a selector you need, **do not invent one**: note it in ``notes`` and either use another candidate for the same element or ``test.skip()`` that step.
     - Reproduce the explored flow faithfully; assertions must check what the exploration actually observed (URLs, messages, visible elements).
     - Environment: the run injects the base URL (currently {target_url}) at execution time — the same script must run unchanged against test / staging / production. **Never hardcode the host**; navigate with paths relative to the base URL.
     - Login state is injected too: when the environment has a test account, the browser context **starts already logged in** (shared storageState). Do not script the login form unless the flow under test *is* the login itself.
@@ -205,6 +206,31 @@ script:
 
     # Other scripts already generated this run (do not duplicate coverage)
     {previous_scripts}
+
+  evidence_fix_system: |-
+    You are the **locator evidence** step of the web-automation generation pipeline. The script just generated uses locators that do **not** exist in the exploration record. Replace them with candidates the explorer actually observed.
+
+    # Rules
+    - Replace locators only; do not change the business flow, assertions, or test data.
+    - Use **only** candidates listed under "Available locator evidence". If no candidate matches an element, infer the closest one from the labels and state it in ``notes``.
+    - When a step genuinely cannot be located, mark it with ``test.skip('element not observed during exploration')`` — never invent a selector.
+    - Reply with exactly one ``FINISH`` line followed by a ```json code block containing the full corrected payload (title, module, content, notes). No text outside the JSON.
+
+  evidence_fix_user_template: |-
+    # Script
+    - title: {title}
+    - language: {language}
+
+    # Current script content
+    ```
+    {content}
+    ```
+
+    # Unverified locators (no evidence in the exploration record)
+    {unverified}
+
+    # Available locator evidence (use only these)
+    {evidence}
 
 # ---------------------------------------------------------------------------
 # Failure self-healing (one FINISH step: fix a script that failed validation)
@@ -272,6 +298,9 @@ notices:
   empty_tool_result: "(empty result)"
   repair_attempted: "The emitted script payload failed validation; attempting one format repair."
   repair_failed: "Format repair did not resolve all issues; the script was kept with best-effort fields."
+  evidence_rewrite_attempted: "The script uses locators that do not exist in the exploration record; rewriting from observed evidence."
+  evidence_rewrite_failed: "Some locators still lack exploration evidence; this script will not be delivered."
+  headless_reobserved: "Re-observed {count} page(s) headlessly to capture data-testid and label evidence."
   plan_unusable: "Planning produced no usable script blueprints."
   explore_empty: "The exploration produced no usable page record."
   backend_failed: "The browser backend failed; see the error card for setup guidance."

@@ -191,6 +191,37 @@ export function ScriptStatusChip({ status }: { status: string }) {
   return <StatusChip tone={SCRIPT_TONES[status] ?? "neutral"}>{scriptStatusLabel(tt, status)}</StatusChip>;
 }
 
+/** Generation-time self-test verdict (delivery gate). */
+export function SelfTestChip({ status, note }: { status?: string; note?: string }) {
+  const { tt } = useWaT();
+  switch (status) {
+    case "passed":
+      return (
+        <StatusChip tone="success" title={note}>
+          {tt("wa.selfTest.passed", "Self-tested", "已自测")}
+        </StatusChip>
+      );
+    case "failed":
+      return (
+        <StatusChip tone="danger" title={note}>
+          {tt("wa.selfTest.failed", "Self-test failed", "自测未通过")}
+        </StatusChip>
+      );
+    case "skipped":
+      return (
+        <StatusChip tone="warning" title={note}>
+          {tt("wa.selfTest.skipped", "Self-test skipped", "未自测")}
+        </StatusChip>
+      );
+    default:
+      return (
+        <StatusChip tone="neutral" title={note}>
+          {tt("wa.selfTest.notTested", "Not self-tested", "未自测")}
+        </StatusChip>
+      );
+  }
+}
+
 export function triggerLabel(tt: WaT, trigger: string): string {
   switch (trigger) {
     case "manual":

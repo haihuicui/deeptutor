@@ -107,6 +107,11 @@ services:
       - DEEPTUTOR_SANDBOX_RUNNER_URL=http://sandbox-runner:8900
       - DEEPTUTOR_WORKSPACE_ROOT=/workspace
       - DEEPTUTOR_WORKSPACE_ALLOWED_ROOTS=/workspace
+      # Headless Chromium for exploration + generation-time self-tests:
+      # browsers live on the data volume (survives rebuilds), and the OS
+      # libraries are re-applied idempotently on every start.
+      - PLAYWRIGHT_BROWSERS_PATH=/app/data/user/webauto/sandbox/ms-playwright
+      - DEEPTUTOR_APT_PACKAGES=libnss3,libnspr4,libatk1.0-0,libatk1.0-0t64,libatk-bridge2.0-0,libatk-bridge2.0-0t64,libcups2,libcups2t64,libxkbcommon0,libxcomposite1,libxdamage1,libxfixes3,libxrandr2,libasound2t64,libgbm1,libdrm2,fonts-liberation
 
       # Optional dependencies, re-applied on every start (#762). Installing
       # these with `docker exec` does not survive `compose down`, so declare

@@ -24,6 +24,7 @@ import {
   RunDialog,
   SandboxBanner,
   ScriptStatusChip,
+  SelfTestChip,
   StabilityStrip,
   TagList,
   envOptions,
@@ -453,8 +454,11 @@ export default function ScriptsPage() {
                       )}
                     </td>
                     <td className="px-2 py-2">
-                      <ScriptStatusChip status={script.status} />
-                      {script.stale && <span className="ml-1 text-[11px] text-amber-600" title={tt("wa.scripts.staleHint", "Its source test points changed since generation", "生成后其来源测试点已变更")}>{tt("wa.scripts.stale", "stale", "待更新")}</span>}
+                      <div className="flex flex-wrap items-center gap-1">
+                        <ScriptStatusChip status={script.status} />
+                        <SelfTestChip status={script.self_test_status} note={script.self_test_note} />
+                        {script.stale && <span className="ml-1 text-[11px] text-amber-600" title={tt("wa.scripts.staleHint", "Its source test points changed since generation", "生成后其来源测试点已变更")}>{tt("wa.scripts.stale", "stale", "待更新")}</span>}
+                      </div>
                     </td>
                     <td className="px-2 py-2">
                       <StabilityStrip recent={script.stability?.recent ?? []} passRate={script.stability?.pass_rate} />

@@ -84,7 +84,9 @@ class TestBskProtocol19:
         link = page.elements[0]
         assert link.role == "link" and link.name == "Learn more"
         assert link.selector_candidates[0] == "@e1"
-        assert any("role=link" in c for c in link.selector_candidates)
+        # Script-facing candidates are ready-to-use Playwright calls; ``@eN``
+        # stays first only for the exploration loop.
+        assert any("getByRole('link'" in c for c in link.selector_candidates)
 
         await backend.click(session, "@e1")
         await backend.close(session)

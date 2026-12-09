@@ -34,6 +34,7 @@ import {
   ExecStatusChip,
   RunDialog,
   ScriptStatusChip,
+  SelfTestChip,
   StabilityStrip,
   TagList,
   envOptions,
@@ -278,6 +279,7 @@ export default function ScriptDetailPage({ scriptId }: { scriptId: number }) {
       subtitle={
         <span className="flex flex-wrap items-center gap-2">
           <ScriptStatusChip status={script.status} />
+          <SelfTestChip status={script.self_test_status} note={script.self_test_note} />
           <StatusChip tone="neutral">v{script.version}</StatusChip>
           <code className="text-xs">{script.language}</code>
           {script.module && <span className="text-xs">· {script.module}</span>}

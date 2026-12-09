@@ -29,6 +29,7 @@ from datetime import datetime
 import io
 import logging
 import re
+import time
 from typing import Any
 import zipfile
 
@@ -854,6 +855,137 @@ async def _resolve_environment(data: dict[str, Any], store: Any) -> dict[str, An
     }
 
 
+# ---------------------------------------------------------------------------
+# Generation-time self-test (delivery gate)
+# ---------------------------------------------------------------------------
+
+SELF_TEST_TIMEOUT_S = 420
+
+
+async def _self_test_generated_scripts(
+    *,
+    entry: Any,
+    store: Any,
+    scripts: list[dict[str, Any]],
+    env: dict[str, Any] | None,
+    target_url: str,
+    credential_id: int | None,
+) -> dict[str, Any]:
+    """Run every freshly generated script once, headless, before delivery.
+
+    Only scripts whose self-test passes are returned as ``delivered``; the
+    rest stay in the library flagged ``failed`` / ``skipped`` with a reason.
+    This is the delivery gate — it never calls the AI repair path.
+    """
+    from deeptutor.services.webauto.executor import get_execution_engine
+    from deeptutor.services.webauto.sandbox import get_sandbox
+
+    delivered: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    if not scripts:
+        return {"delivered": delivered, "rejected": rejected}
+
+    webauto_root = get_path_service().get_user_root() / "webauto"
+    sandbox_status = get_sandbox(webauto_root / "sandbox").status()
+    engine = get_execution_engine()
+    base_url = (env["base_url"] if env and env.get("base_url") else "") or target_url
+    extra_env = {"BASE_URL": base_url} if base_url else {}
+
+    def _reject(script: dict[str, Any], status: str, note: str) -> None:
+        store.mark_self_test(script["id"], status=status, note=note)
+        rejected.append(
+            {
+                "id": script.get("id"),
+                "title": script.get("title"),
+                "language": script.get("language"),
+                "self_test_status": status,
+                "self_test_note": note,
+            }
+        )
+
+    from deeptutor.core.stream import StreamEvent, StreamEventType
+
+    await entry.bus.emit(
+        StreamEvent(type=StreamEventType.STAGE_START, source="webauto", stage="self_testing")
+    )
+    for index, script in enumerate(scripts, 1):
+        title = str(script.get("title") or f"script {index}")
+        await entry.bus.progress(
+            f"[{index}/{len(scripts)}] Self-testing: {title}",
+            source="webauto",
+            stage="self_testing",
+        )
+        ready = (
+            sandbox_status["typescript_ready"]
+            if script.get("language") == "typescript"
+            else sandbox_status["python_ready"]
+        )
+        if not ready:
+            _reject(script, "skipped", "execution_environment_not_initialised")
+            continue
+        if not base_url:
+            _reject(script, "skipped", "no_base_url")
+            continue
+
+        try:
+            run_id = engine.submit(
+                store,
+                webauto_root,
+                scripts=[script],
+                env_id=env["id"] if env else None,
+                credential_id=credential_id,
+                kind="script",
+                title=title,
+                trigger="self_test",
+                triggered_by="generator",
+                extra_env=extra_env,
+            )
+        except Exception as exc:
+            logger.exception("self-test submit failed for script %s", script.get("id"))
+            _reject(script, "failed", f"submit_failed: {str(exc)[:200]}")
+            continue
+
+        deadline = time.time() + SELF_TEST_TIMEOUT_S
+        final: dict[str, Any] = {}
+        while time.time() < deadline:
+            await asyncio.sleep(2)
+            run = store.get_exec_run(run_id) or {}
+            if str(run.get("status") or "") in ("passed", "failed", "error", "cancelled"):
+                final = run
+                break
+        if not final:
+            engine.cancel(run_id)
+            _reject(script, "failed", "self_test_timeout")
+            continue
+
+        items = final.get("items") or []
+        item = items[0] if items else {}
+        item_status = str(item.get("status") or "")
+        if item_status == "passed":
+            store.mark_self_test(script["id"], status="passed", note="")
+            row = store.get_script(int(script["id"]))
+            if row:
+                delivered.append(row)
+            await entry.bus.progress(
+                f"[{index}/{len(scripts)}] Self-test passed: {title}",
+                source="webauto",
+                stage="self_testing",
+            )
+        else:
+            note = str(item.get("error") or final.get("error") or item_status or "failed")
+            _reject(script, "failed", note[:800])
+            await entry.bus.progress(
+                f"[{index}/{len(scripts)}] Self-test failed: {title}",
+                source="webauto",
+                stage="self_testing",
+            )
+
+    await entry.bus.emit(
+        StreamEvent(type=StreamEventType.STAGE_END, source="webauto", stage="self_testing")
+    )
+    return {"delivered": delivered, "rejected": rejected}
+
+
 async def _run_explore_task(entry: Any, *, data: dict[str, Any], task_id: str) -> dict[str, Any]:
     """Registry runner for ``/ws/webauto/explore`` (no socket access)."""
     from deeptutor.agents.webauto.pipeline import WebAutoPipeline
@@ -1128,14 +1260,30 @@ async def _run_generate_task(entry: Any, *, data: dict[str, Any], task_id: str) 
         row = store.get_script(row_id)
         if row:
             scripts.append(row)
+
+    # Delivery gate: only scripts that pass one headless self-test are
+    # delivered. Rejected ones stay in the library with a reason.
+    self_test = await _self_test_generated_scripts(
+        entry=entry,
+        store=store,
+        scripts=scripts,
+        env=env,
+        target_url=target_url,
+        credential_id=resolved.get("credential_id"),
+    )
     if exploration_run_id:
         store.mark_run_consumed(exploration_run_id)
 
     return {
         "final_type": "generated",
         "payload": {
-            "scripts": scripts,
-            "count": len(scripts),
+            "scripts": self_test["delivered"],
+            "count": len(self_test["delivered"]),
+            "rejected": self_test["rejected"],
+            "self_test": {
+                "passed": len(self_test["delivered"]),
+                "rejected": len(self_test["rejected"]),
+            },
             "exploration_run_id": exploration_run_id,
         },
     }

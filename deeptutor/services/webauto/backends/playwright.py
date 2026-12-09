@@ -55,9 +55,17 @@ _OBSERVE_JS = r"""
     }
     return '';
   };
-  const labelOf = (el) => {
-    const aria = el.getAttribute('aria-label');
-    if (aria) return aria.trim();
+  // Escape a value for a single-quoted JS string literal in the script the
+  // model will emit. Candidates are *ready-to-use Playwright calls*:
+  // ``getByTestId('x')`` / ``getByRole('button', { name: 'x' })`` — the model
+  // appends them to ``page.`` instead of translating an ad-hoc DSL.
+  const esc = (s) => String(s)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r?\n/g, ' ')
+    .trim();
+  const ariaLabelOf = (el) => (el.getAttribute('aria-label') || '').trim();
+  const labelTextOf = (el) => {
     const labelledBy = el.getAttribute('aria-labelledby');
     if (labelledBy) {
       const ref = document.getElementById(labelledBy);
@@ -69,20 +77,34 @@ _OBSERVE_JS = r"""
     }
     const wrap = el.closest('label');
     if (wrap) return wrap.innerText.trim();
+    return '';
+  };
+  const labelOf = (el) => {
+    const aria = ariaLabelOf(el);
+    if (aria) return aria;
+    const labelText = labelTextOf(el);
+    if (labelText) return labelText;
     return (el.getAttribute('placeholder') || el.getAttribute('title') || '').trim();
   };
   const candidates = (el, role, name) => {
     const out = [];
     const testid = el.getAttribute('data-testid') || el.getAttribute('data-test') || el.getAttribute('data-cy');
-    if (testid) out.push(`[data-testid=${JSON.stringify(testid)}]`);
-    if (role && name) out.push(`role=${role}[name=${JSON.stringify(name)}]`);
+    if (testid) out.push(`getByTestId('${esc(testid)}')`);
+    const aria = ariaLabelOf(el);
+    const labelText = labelTextOf(el);
+    if (aria) out.push(`getByLabel('${esc(aria)}')`);
+    else if (labelText) out.push(`getByLabel('${esc(labelText)}')`);
+    const placeholder = (el.getAttribute('placeholder') || '').trim();
+    if (placeholder) out.push(`getByPlaceholder('${esc(placeholder)}')`);
+    if (role && name) out.push(`getByRole('${esc(role)}', { name: '${esc(name)}' })`);
     const text = (el.innerText || '').trim();
     const tag = el.tagName.toLowerCase();
     if (text && text.length <= 60 && ['a', 'button'].includes(tag)) {
-      out.push(`${tag}:has-text(${JSON.stringify(text)})`);
+      out.push(`getByText('${esc(text)}')`);
     }
-    out.push(cssPath(el));
-    return out;
+    if (el.id) out.push(`locator('#${esc(el.id)}')`);
+    out.push(`locator('${esc(cssPath(el))}')`);
+    return out.filter((value, index) => out.indexOf(value) === index);
   };
   const selector = 'a[href], button, input, select, textarea, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [data-testid], [contenteditable="true"], summary';
   const elements = [];
