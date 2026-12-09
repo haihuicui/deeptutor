@@ -242,12 +242,15 @@ class TestBriefingRendering:
         assert "### Flow:" in briefing  # flows are always rendered
 
     def test_roundtrip_dict(self):
-        record = ExplorationRecord(target_url="https://x", backend="playwright", notes="n")
+        record = ExplorationRecord(
+            target_url="https://x", backend="playwright", notes="n", evidence_version=2
+        )
         record.pages.append(PageObservation(url="https://x", title="t"))
         restored = ExplorationRecord.from_dict(record.to_dict())
         assert restored.target_url == record.target_url
         assert restored.pages[0].title == "t"
         assert restored.notes == "n"
+        assert restored.evidence_version == 2
 
 
 class TestToolCallNameExtraction:

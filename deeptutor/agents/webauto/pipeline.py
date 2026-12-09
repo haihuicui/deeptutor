@@ -135,6 +135,10 @@ _PROTOCOL_REPAIR = LabelProtocol(
 )
 
 DEFAULT_MAX_EXPLORE_ITERATIONS = 15
+
+# Selector-extraction generation. Records at an older version are re-observed
+# headlessly before generation (see ``_reobserve_with_headless``).
+EVIDENCE_VERSION = 2
 DEFAULT_MAX_GENERATE_ITERATIONS_PER_SCRIPT = 5
 DEFAULT_MAX_SCRIPTS = 10
 FINALIZATION_REPAIR_ATTEMPTS = 2
@@ -489,6 +493,7 @@ class WebAutoPipeline:
 
             finish_text = (outcome.final_text or "").strip()
             record = recorder.build()
+            record.evidence_version = EVIDENCE_VERSION
             if not record.pages:
                 await stream.progress(
                     self._t("notices.explore_empty"),
@@ -673,7 +678,7 @@ class WebAutoPipeline:
             for element in page.elements
             for candidate in element.selector_candidates
         )
-        if not uses_refs:
+        if not uses_refs and record.evidence_version >= EVIDENCE_VERSION:
             return record
         try:
             from deeptutor.services.webauto.backends import playwright_available
@@ -725,6 +730,7 @@ class WebAutoPipeline:
             except Exception:
                 pass
         if replaced:
+            record.evidence_version = EVIDENCE_VERSION
             await stream.progress(
                 self._t("notices.headless_reobserved", count=replaced),
                 source=SOURCE,

@@ -201,6 +201,10 @@ class ExplorationRecord:
     pages: list[PageObservation] = field(default_factory=list)
     flows: list[ExploredFlow] = field(default_factory=list)
     notes: str = ""
+    # Bumped whenever selector extraction changes. Older records are
+    # re-observed headlessly before generation so scripts never inherit
+    # stale locator evidence (e.g. data-test mapped onto getByTestId).
+    evidence_version: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -209,6 +213,7 @@ class ExplorationRecord:
             "pages": [p.to_dict() for p in self.pages],
             "flows": [f.to_dict() for f in self.flows],
             "notes": self.notes,
+            "evidence_version": self.evidence_version,
         }
 
     @classmethod
@@ -216,12 +221,17 @@ class ExplorationRecord:
         raw = raw if isinstance(raw, dict) else {}
         pages = raw.get("pages")
         flows = raw.get("flows")
+        try:
+            evidence_version = int(raw.get("evidence_version") or 0)
+        except (TypeError, ValueError):
+            evidence_version = 0
         return cls(
             target_url=str(raw.get("target_url") or ""),
             backend=str(raw.get("backend") or "playwright"),
             pages=[PageObservation.from_dict(p) for p in pages] if isinstance(pages, list) else [],
             flows=[ExploredFlow.from_dict(f) for f in flows] if isinstance(flows, list) else [],
             notes=str(raw.get("notes") or ""),
+            evidence_version=evidence_version,
         )
 
     # ------------------------------------------------------------------

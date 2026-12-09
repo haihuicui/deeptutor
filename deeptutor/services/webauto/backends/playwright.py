@@ -86,10 +86,18 @@ _OBSERVE_JS = r"""
     if (labelText) return labelText;
     return (el.getAttribute('placeholder') || el.getAttribute('title') || '').trim();
   };
+  const escAttr = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').trim();
   const candidates = (el, role, name) => {
     const out = [];
-    const testid = el.getAttribute('data-testid') || el.getAttribute('data-test') || el.getAttribute('data-cy');
+    // Only ``data-testid`` is what Playwright's getByTestId() matches by
+    // default. ``data-test`` / ``data-cy`` are different attributes — emit a
+    // real attribute selector for them, or every generated script breaks.
+    const testid = el.getAttribute('data-testid');
     if (testid) out.push(`getByTestId('${esc(testid)}')`);
+    const dataTest = el.getAttribute('data-test');
+    if (dataTest) out.push(`locator('[data-test="${escAttr(dataTest)}"]')`);
+    const dataCy = el.getAttribute('data-cy');
+    if (dataCy) out.push(`locator('[data-cy="${escAttr(dataCy)}"]')`);
     const aria = ariaLabelOf(el);
     const labelText = labelTextOf(el);
     if (aria) out.push(`getByLabel('${esc(aria)}')`);
@@ -106,7 +114,7 @@ _OBSERVE_JS = r"""
     out.push(`locator('${esc(cssPath(el))}')`);
     return out.filter((value, index) => out.indexOf(value) === index);
   };
-  const selector = 'a[href], button, input, select, textarea, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [data-testid], [contenteditable="true"], summary';
+  const selector = 'a[href], button, input, select, textarea, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [data-testid], [data-test], [data-cy], [contenteditable="true"], summary';
   const elements = [];
   for (const el of document.querySelectorAll(selector)) {
     const rect = el.getBoundingClientRect();
